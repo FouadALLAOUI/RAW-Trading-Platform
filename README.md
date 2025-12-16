@@ -20,6 +20,23 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Desktop (Electron) Development
+
+The app can run inside Electron for a desktop experience:
+
+1. Install dependencies with `npm install` (includes Electron tooling).
+2. Run `npm run desktop:dev` to start the Next.js dev server and launch Electron once the server is ready.
+
+This flow injects the dev URL into Electron via `NEXT_DEV_SERVER_URL`, so hot reload works exactly like the web app.
+
+## Packaging a Desktop Build
+
+1. Run `npm run desktop:build`.
+2. The command exports the Next.js site (`next build` with `output: "export"`) and then packages it with `electron-builder`.
+3. The generated installer/executable is placed in the `release/` directory (Windows NSIS target by default).
+
+To adjust metadata, targets, or icons, edit `electron-builder.config.js` and drop your assets in `assets/`.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

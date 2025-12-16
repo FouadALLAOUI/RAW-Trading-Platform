@@ -2,11 +2,16 @@
   "name": "nextappexe",
   "version": "0.1.0",
   "private": true,
+  "main": "electron/main.js",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "start": "next dev",
+    "lint": "eslint",
+    "desktop:dev": "concurrently -k \"npm:dev\" \"npm:electron:dev\"",
+    "electron:dev": "wait-on http://localhost:3000 && cross-env NODE_ENV=development NEXT_DEV_SERVER_URL=http://localhost:3000 electron ./electron/main.js",
+    "desktop:build": "npm run build && npm run electron:build",
+    "electron:build": "cross-env NODE_ENV=production electron-builder --config electron-builder.config.js"
   },
   "dependencies": {
     "next": "16.0.10",
@@ -14,12 +19,17 @@
     "react-dom": "19.2.1"
   },
   "devDependencies": {
+    "concurrently": "^9.0.1",
+    "cross-env": "^7.0.3",
+    "electron": "^31.2.0",
+    "electron-builder": "^25.1.7",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.0.10",
+    "wait-on": "^7.2.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

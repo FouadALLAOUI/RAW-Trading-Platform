@@ -35,6 +35,10 @@ This flow injects the dev URL into Electron via `NEXT_DEV_SERVER_URL`, so hot re
 2. The command exports the Next.js site (`next build` with `output: "export"`) and then packages it with `electron-builder`.
 3. The generated installer/executable is placed in the `release/` directory (Windows NSIS target by default).
 
+In production the Electron main process spins up a lightweight local HTTP server that serves the static export from the packaged `renderer/` folder. That keeps icons, fonts, and logs available even when the machine is fully offline while still matching the URL structure Next.js expects.
+
+If you deploy the same Next.js build to a remote web host and want the desktop app to use it whenever the machine has internet access, set `NEXT_PROD_SERVER_URL` before running `npm run electron:build`. The Electron shell will attempt to load that URL first and automatically fall back to the offline bundle if the request fails, so both online and offline scenarios are supported without rebuilding.
+
 To adjust metadata, targets, or icons, edit `electron-builder.config.js` and drop your assets in `assets/`.
 
 ## Learn More

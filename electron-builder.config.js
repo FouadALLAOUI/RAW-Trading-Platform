@@ -7,8 +7,12 @@ module.exports = {
   },
   extraResources: [
     {
-      from: "out",
-      to: "renderer",
+      from: ".next/standalone",
+      to: "standalone",
+    },
+    {
+      from: ".next/static",
+      to: "standalone/.next/static",
     },
   ],
   asar: true,

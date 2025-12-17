@@ -22,24 +22,27 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Desktop (Electron) Development
 
-The app can run inside Electron for a desktop experience:
+The desktop shell wraps the same Next.js app. To iterate locally:
 
 1. Install dependencies with `npm install` (includes Electron tooling).
-2. Run `npm run desktop:dev` to start the Next.js dev server and launch Electron once the server is ready.
+2. Run `npm run desktop:dev` to start `next dev` and launch Electron once the dev server is ready.
 
-This flow injects the dev URL into Electron via `NEXT_DEV_SERVER_URL`, so hot reload works exactly like the web app.
+Electron receives the dev URL via `NEXT_DEV_SERVER_URL`, so hot reload works exactly like the browser version.
 
 ## Packaging a Desktop Build
 
+The production desktop flow now relies on the Next.js **standalone** output (server actions stay fully supported):
+
 1. Run `npm run desktop:build`.
-2. The command exports the Next.js site (`next build` with `output: "export"`) and then packages it with `electron-builder`.
-3. The generated installer/executable is placed in the `release/` directory (Windows NSIS target by default).
+	- `npm run build` generates `.next/standalone` plus `.next/static`.
+	- `npm run electron:build` packages those artifacts via `electron-builder` (see `extraResources`).
+2. The resulting installer/executable lands in `release/` (Windows NSIS by default).
 
-In production the Electron main process spins up a lightweight local HTTP server that serves the static export from the packaged `renderer/` folder. That keeps icons, fonts, and logs available even when the machine is fully offline while still matching the URL structure Next.js expects.
+At runtime the Electron main process boots the bundled Next standalone server inside a sandboxed Node process and points the BrowserWindow at `http://127.0.0.1:<ephemeral-port>`. This keeps every server action, API route, and session helper functional even when the device is offline.
 
-If you deploy the same Next.js build to a remote web host and want the desktop app to use it whenever the machine has internet access, set `NEXT_PROD_SERVER_URL` before running `npm run electron:build`. The Electron shell will attempt to load that URL first and automatically fall back to the offline bundle if the request fails, so both online and offline scenarios are supported without rebuilding.
+If you also deploy the Next app to the web, set `NEXT_PROD_SERVER_URL` before running `npm run electron:build`. The desktop shell will try that remote URL first and automatically fall back to the embedded standalone server if the network load fails.
 
-To adjust metadata, targets, or icons, edit `electron-builder.config.js` and drop your assets in `assets/`.
+To tweak metadata, targets, or icons, edit `electron-builder.config.js` and drop replacements in `assets/`.
 
 ## Learn More
 

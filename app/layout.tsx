@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Hello Next.js project",
-  description: "Polished auth cards built with a Shadcn-inspired system.",
+  title: "RAW Trading Platform",
+  description: "Professional-grade dashboard with dedicated authentication flows and instant market access.",
 };
 
 export default function RootLayout({

@@ -1,0 +1,38 @@
+{
+  "users": [
+    {
+      "id": "72e85b7c-3994-4256-a510-9cf89f99b079",
+      "name": "rio",
+      "email": "rio@gmail.com",
+      "passwordHash": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+      "firm": "rio",
+      "createdAt": "2025-12-17T13:51:55.471Z",
+      "workspacePreferences": {
+        "timeframe": "1D",
+        "layoutPreset": "Risk overlay",
+        "indicators": {
+          "MA": true,
+          "RSI": true,
+          "MACD": false
+        }
+      }
+    },
+    {
+      "id": "6efe8f96-0b09-4e25-8187-3d36c635a6df",
+      "name": "rio",
+      "email": "rio@gamail.com",
+      "passwordHash": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+      "firm": "rio",
+      "createdAt": "2025-12-17T14:00:50.953Z",
+      "workspacePreferences": {
+        "timeframe": "1H",
+        "layoutPreset": "Multi-asset execution",
+        "indicators": {
+          "MA": true,
+          "RSI": false,
+          "MACD": false
+        }
+      }
+    }
+  ]
+}

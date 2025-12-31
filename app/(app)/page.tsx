@@ -7,6 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { MarketSummary, MiniChart, TopStories, TechnicalAnalysis, AdvancedChart } from "@/components/tradingview";
 
 const heroMetrics = [
   { label: "Avg. execution", value: "2.1 ms", detail: "Cross-exchange routing" },
@@ -158,7 +159,20 @@ export default function DashboardPage() {
             Connect to tier-one liquidity pools, curated OTC desks, and regulated digital asset venues. RAW keeps market depth
             synchronized and surfaces actionable flows across asset classes.
           </p>
-          <Button size="lg">View Live Markets</Button>
+          <div className="flex flex-wrap gap-3">
+            <Button size="lg" asChild>
+              <a href="/markets">View Live Markets</a>
+            </Button>
+            <Button size="lg" variant="outline" asChild>
+              <a href="/screener">Stock Screener</a>
+            </Button>
+            <Button size="lg" variant="outline" asChild>
+              <a href="/calendar">Economic Calendar</a>
+            </Button>
+            <Button size="lg" variant="outline" asChild>
+              <a href="/news">Market News</a>
+            </Button>
+          </div>
         </div>
         <Card className="bg-slate-900 text-white">
           <CardHeader>
@@ -174,6 +188,110 @@ export default function DashboardPage() {
                 </li>
               ))}
             </ul>
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* TradingView Market Summary Widget */}
+      <section className="space-y-6">
+        <div className="text-center">
+          <p className="text-xs uppercase tracking-[0.4em] text-blue-500">Live Markets</p>
+          <h2 className="text-3xl font-semibold text-zinc-900">Real-Time Market Data</h2>
+          <p className="mt-2 text-base text-zinc-600">
+            Monitor forex, crypto, indices, and commodities with live TradingView data.
+          </p>
+        </div>
+        <Card className="overflow-hidden rounded-3xl border-white/70 bg-white/80 backdrop-blur-xl">
+          <CardContent className="p-0">
+            <MarketSummary height={450} colorTheme="light" />
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* TradingView Advanced Chart */}
+      <section className="space-y-6">
+        <div className="text-center">
+          <p className="text-xs uppercase tracking-[0.4em] text-blue-500">Professional Charts</p>
+          <h2 className="text-3xl font-semibold text-zinc-900">Advanced Trading Chart</h2>
+          <p className="mt-2 text-base text-zinc-600">
+            Full-featured interactive chart with technical indicators, drawing tools, and real-time data.
+          </p>
+        </div>
+        <Card className="overflow-hidden rounded-3xl border-white/70 bg-white/80 backdrop-blur-xl">
+          <CardContent className="p-0">
+            <div className="h-[600px]">
+              <AdvancedChart 
+                symbol="FX:EURUSD" 
+                height={600} 
+                colorTheme="light" 
+                interval="60"
+                allowSymbolChange={true}
+                hideTopToolbar={false}
+                hideSideToolbar={false}
+                withdateranges={true}
+                details={true}
+                calendar={true}
+                studies={["RSI@tv-basicstudies", "MASimple@tv-basicstudies"]}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* Mini Charts Grid */}
+      <section className="space-y-6">
+        <div className="text-center">
+          <p className="text-xs uppercase tracking-[0.4em] text-blue-500">Quick Overview</p>
+          <h2 className="text-3xl font-semibold text-zinc-900">Popular Instruments</h2>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <Card className="overflow-hidden rounded-2xl border-white/70 bg-white/80 backdrop-blur-xl">
+            <CardContent className="p-0">
+              <MiniChart symbol="FX:EURUSD" height={200} colorTheme="light" isTransparent={true} />
+            </CardContent>
+          </Card>
+          <Card className="overflow-hidden rounded-2xl border-white/70 bg-white/80 backdrop-blur-xl">
+            <CardContent className="p-0">
+              <MiniChart symbol="BITSTAMP:BTCUSD" height={200} colorTheme="light" isTransparent={true} />
+            </CardContent>
+          </Card>
+          <Card className="overflow-hidden rounded-2xl border-white/70 bg-white/80 backdrop-blur-xl">
+            <CardContent className="p-0">
+              <MiniChart symbol="FOREXCOM:SPXUSD" height={200} colorTheme="light" isTransparent={true} />
+            </CardContent>
+          </Card>
+          <Card className="overflow-hidden rounded-2xl border-white/70 bg-white/80 backdrop-blur-xl">
+            <CardContent className="p-0">
+              <MiniChart symbol="TVC:GOLD" height={200} colorTheme="light" isTransparent={true} />
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      {/* Technical Analysis & News */}
+      <section className="grid gap-8 lg:grid-cols-2">
+        <Card className="overflow-hidden rounded-3xl border-white/70 bg-white/80 backdrop-blur-xl">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <span className="text-xl">📊</span>
+              Technical Analysis
+            </CardTitle>
+            <CardDescription>EUR/USD Buy/Sell/Hold Ratings</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <TechnicalAnalysis symbol="FX:EURUSD" height={350} colorTheme="light" isTransparent={true} />
+          </CardContent>
+        </Card>
+        <Card className="overflow-hidden rounded-3xl border-white/70 bg-white/80 backdrop-blur-xl">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <span className="text-xl">📰</span>
+              Market News
+            </CardTitle>
+            <CardDescription>Latest market stories and analysis</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <TopStories height={350} colorTheme="light" isTransparent={true} />
           </CardContent>
         </Card>
       </section>

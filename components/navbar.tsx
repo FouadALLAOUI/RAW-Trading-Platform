@@ -6,13 +6,12 @@ import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { label: "Home", href: "/" },
-  { label: "About RAW", href: "/#about" },
   { label: "Trading", href: "/trading" },
   { label: "Markets", href: "/markets" },
-  { label: "Reviews", href: "#reviews" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "Support", href: "#support" },
-  { label: "Contact", href: "#contact" },
+  { label: "Screener", href: "/screener" },
+  { label: "Calendar", href: "/calendar" },
+  { label: "News", href: "/news" },
+  { label: "Workspace", href: "/workspace" },
 ];
 
 type NavbarProps = {
@@ -51,7 +50,7 @@ export function Navbar({ session }: NavbarProps) {
 
 
   return (
-    <header className="sticky top-0 z-40 bg-transparent">
+    <header className="sticky top-0 z-50 bg-transparent">
       <div className="mx-auto w-full px-4 pt-4">
         <div className="flex flex-col gap-3">
           {/* Desktop navbar - three sections */}

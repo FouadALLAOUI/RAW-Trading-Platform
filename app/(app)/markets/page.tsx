@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { MarketOverview, MarketSummary, TechnicalAnalysis, MiniChart } from "@/components/tradingview";
 
 // ============================================================================
 // MARKET DATA
@@ -544,6 +545,73 @@ export default function MarketsPage() {
             <div className="rounded-2xl bg-zinc-50 p-4 text-center">
               <p className="text-2xl font-bold text-blue-500">{MARKET_STATS.execution}</p>
               <p className="text-xs text-zinc-500">Execution</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* TradingView Watchlists Section */}
+      <section className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.4em] text-blue-500">Real-Time Data</p>
+            <h2 className="mt-1 text-2xl font-bold text-zinc-900">TradingView Watchlists</h2>
+          </div>
+        </div>
+        
+        {/* Main Watchlist Grid */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Market Overview Widget */}
+          <div className="rounded-3xl border border-white/70 bg-white/80 p-4 backdrop-blur-xl">
+            <h3 className="mb-3 text-sm font-semibold text-zinc-700">📊 Global Markets Overview</h3>
+            <div className="h-[400px] overflow-hidden rounded-2xl">
+              <MarketOverview colorTheme="light" height={400} />
+            </div>
+          </div>
+
+          {/* Market Summary Widget */}
+          <div className="rounded-3xl border border-white/70 bg-white/80 p-4 backdrop-blur-xl">
+            <h3 className="mb-3 text-sm font-semibold text-zinc-700">📈 Market Summary</h3>
+            <div className="h-[400px] overflow-hidden rounded-2xl">
+              <MarketSummary colorTheme="light" height={400} />
+            </div>
+          </div>
+        </div>
+
+        {/* Mini Charts Row */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-3 backdrop-blur-xl">
+            <MiniChart symbol="FX:EURUSD" colorTheme="light" height={180} />
+          </div>
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-3 backdrop-blur-xl">
+            <MiniChart symbol="BITSTAMP:BTCUSD" colorTheme="light" height={180} />
+          </div>
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-3 backdrop-blur-xl">
+            <MiniChart symbol="FOREXCOM:XAUUSD" colorTheme="light" height={180} />
+          </div>
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-3 backdrop-blur-xl">
+            <MiniChart symbol="FOREXCOM:SPXUSD" colorTheme="light" height={180} />
+          </div>
+        </div>
+
+        {/* Technical Analysis Row */}
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-4 backdrop-blur-xl">
+            <h3 className="mb-3 text-sm font-semibold text-zinc-700">EUR/USD Analysis</h3>
+            <div className="h-[300px] overflow-hidden rounded-xl">
+              <TechnicalAnalysis symbol="FX:EURUSD" colorTheme="light" height={300} />
+            </div>
+          </div>
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-4 backdrop-blur-xl">
+            <h3 className="mb-3 text-sm font-semibold text-zinc-700">BTC/USD Analysis</h3>
+            <div className="h-[300px] overflow-hidden rounded-xl">
+              <TechnicalAnalysis symbol="BITSTAMP:BTCUSD" colorTheme="light" height={300} />
+            </div>
+          </div>
+          <div className="rounded-2xl border border-white/70 bg-white/80 p-4 backdrop-blur-xl">
+            <h3 className="mb-3 text-sm font-semibold text-zinc-700">Gold Analysis</h3>
+            <div className="h-[300px] overflow-hidden rounded-xl">
+              <TechnicalAnalysis symbol="FOREXCOM:XAUUSD" colorTheme="light" height={300} />
             </div>
           </div>
         </div>

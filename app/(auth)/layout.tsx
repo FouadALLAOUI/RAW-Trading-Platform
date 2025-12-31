@@ -7,18 +7,26 @@ export default function AuthLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 text-white">
-      <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col items-center justify-center px-4 py-16">
-        <div className="mb-10 flex flex-col items-center gap-3 text-center">
-          <Link href="/" className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10 text-lg font-semibold">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/80">
+      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-4 py-8">
+        {/* Header with logo */}
+        <header className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-900 text-sm font-semibold text-white shadow-lg"
+          >
             RAW
           </Link>
-          <div>
-            <p className="text-sm uppercase tracking-[0.45em] text-slate-300">RAW Trading Platform</p>
-            <p className="text-base text-slate-400">Secure access to the professional dashboard</p>
+          <div className="leading-tight">
+            <p className="text-sm font-semibold text-zinc-900">RAW Trading</p>
+            <p className="text-xs text-zinc-500">Professional Trading Platform</p>
           </div>
-        </div>
-        <div className="w-full max-w-3xl">{children}</div>
+        </header>
+
+        {/* Main content */}
+        <main className="flex flex-1 items-center justify-center py-8">
+          <div className="w-full">{children}</div>
+        </main>
       </div>
     </div>
   );

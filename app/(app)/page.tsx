@@ -72,10 +72,10 @@ export default function DashboardPage() {
               <a href="/workspace">Go to Workspace</a>
             </Button>
             <Button size="lg" variant="outline" asChild>
-              <a href="/login">Start Trading</a>
+              <a href="/trading">Start Trading</a>
             </Button>
             <Button size="lg" variant="outline" asChild>
-              <a href="#markets">View Markets</a>
+              <a href="/trading#instruments">View Markets</a>
             </Button>
             <Button size="lg" variant="subtle" asChild>
               <a href="#reviews">Analyze Performance</a>

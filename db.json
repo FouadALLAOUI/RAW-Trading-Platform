@@ -33,6 +33,23 @@
           "MACD": false
         }
       }
+    },
+    {
+      "id": "631b0d33-873c-4853-a909-e2e5a0c223c2",
+      "name": "rio",
+      "email": "to@gmail.com",
+      "passwordHash": "15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225",
+      "firm": "rio",
+      "createdAt": "2025-12-31T16:51:10.883Z",
+      "workspacePreferences": {
+        "timeframe": "1H",
+        "layoutPreset": "Multi-asset execution",
+        "indicators": {
+          "MA": true,
+          "RSI": false,
+          "MACD": true
+        }
+      }
     }
   ]
 }

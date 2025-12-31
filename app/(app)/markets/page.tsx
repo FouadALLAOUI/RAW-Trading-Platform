@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +26,8 @@ type Instrument = {
 };
 
 type Category = "forex" | "crypto" | "indices" | "commodities" | "stocks";
+
+type TradeDirection = "buy" | "sell";
 
 const CATEGORIES: { key: Category; label: string; icon: string }[] = [
   { key: "forex", label: "Forex", icon: "💱" },
@@ -106,7 +108,286 @@ const MARKET_STATS = {
 };
 
 // ============================================================================
-// COMPONENT
+// TRADE MODAL COMPONENT
+// ============================================================================
+
+type TradeModalProps = {
+  instrument: Instrument | null;
+  onClose: () => void;
+  formatPrice: (price: number) => string;
+};
+
+type OrderType = "market" | "limit" | "stop";
+
+function TradeModal({ instrument, onClose, formatPrice }: TradeModalProps) {
+  const [direction, setDirection] = useState<TradeDirection | null>(null);
+  const [orderType, setOrderType] = useState<OrderType>("market");
+  const [volume, setVolume] = useState("0.01");
+  const [stopLoss, setStopLoss] = useState("");
+  const [takeProfit, setTakeProfit] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [orderResult, setOrderResult] = useState<{
+    success: boolean;
+    orderId?: string;
+    message?: string;
+  } | null>(null);
+
+  // Calculate spread and prices
+  const spreadValue = instrument ? parseFloat(instrument.spread) : 0;
+  const bidPrice = instrument ? instrument.price : 0;
+  const askPrice = instrument ? instrument.price + spreadValue * (instrument.price > 100 ? 0.01 : 0.0001) : 0;
+
+  // Calculate margin
+  const volumeNum = parseFloat(volume) || 0.01;
+  const leverageNum = instrument ? parseInt(instrument.leverage.split(":")[1]) : 100;
+  const contractSize = instrument?.category === "forex" ? 100000 : instrument?.category === "crypto" ? 1 : 1;
+  const marginRequired = ((volumeNum * contractSize * bidPrice) / leverageNum).toFixed(2);
+
+  const handleSubmit = async () => {
+    if (!direction || !instrument) return;
+
+    setIsSubmitting(true);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    const orderId = `RAW-${Date.now().toString(36).toUpperCase()}`;
+
+    setOrderResult({
+      success: true,
+      orderId,
+      message: `${direction.toUpperCase()} ${volume} lots of ${instrument.symbol} at ${formatPrice(direction === "buy" ? askPrice : bidPrice)}`,
+    });
+    setIsSubmitting(false);
+  };
+
+  if (!instrument) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* Backdrop */}
+      <div className="fixed inset-0 bg-zinc-900/50 backdrop-blur-md" onClick={onClose} />
+
+      {/* Modal Card */}
+      <div className="relative w-full max-w-md animate-in fade-in zoom-in-95 duration-200">
+        <div className="rounded-3xl border border-white/60 bg-white/90 shadow-2xl shadow-zinc-900/20 backdrop-blur-2xl">
+          
+          {/* Close Button */}
+          <button
+            onClick={onClose}
+            className="absolute -right-2 -top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white shadow-lg text-zinc-400 transition-all hover:text-zinc-900 hover:scale-110"
+          >
+            ✕
+          </button>
+
+          {orderResult ? (
+            /* Success State */
+            <div className="p-6 text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 text-2xl text-white shadow-lg shadow-emerald-500/30">
+                ✓
+              </div>
+              <h3 className="text-lg font-bold text-zinc-900">Order Executed!</h3>
+              <p className="mt-1 text-sm text-zinc-500">{orderResult.message}</p>
+              <div className="mt-3 rounded-xl bg-zinc-100/80 px-3 py-2">
+                <p className="font-mono text-xs text-zinc-500">ID: {orderResult.orderId}</p>
+              </div>
+              <Button className="mt-4 w-full rounded-xl" onClick={onClose}>
+                Done
+              </Button>
+            </div>
+          ) : (
+            <>
+              {/* Header - Compact */}
+              <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-zinc-100 to-zinc-200 text-base">
+                  {CATEGORIES.find((c) => c.key === instrument.category)?.icon}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h2 className="text-base font-bold text-zinc-900 truncate">{instrument.symbol}</h2>
+                  <p className="text-[11px] text-zinc-500 truncate">{instrument.name}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] text-zinc-400">Spread</p>
+                  <p className="text-xs font-semibold text-zinc-700">{instrument.spread}</p>
+                </div>
+              </div>
+
+              {/* Buy/Sell Buttons - Compact */}
+              <div className="grid grid-cols-2 gap-2 px-5">
+                <button
+                  onClick={() => setDirection("sell")}
+                  className={cn(
+                    "relative overflow-hidden rounded-xl py-3 text-center transition-all duration-200",
+                    direction === "sell"
+                      ? "bg-gradient-to-br from-red-500 to-red-600 text-white shadow-lg shadow-red-500/40 scale-[1.02]"
+                      : "bg-gradient-to-br from-red-50 to-red-100 text-red-600 hover:shadow-md"
+                  )}
+                >
+                  <p className="text-[9px] font-bold uppercase tracking-widest opacity-70">Sell</p>
+                  <p className="text-lg font-bold">{formatPrice(bidPrice)}</p>
+                </button>
+                <button
+                  onClick={() => setDirection("buy")}
+                  className={cn(
+                    "relative overflow-hidden rounded-xl py-3 text-center transition-all duration-200",
+                    direction === "buy"
+                      ? "bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/40 scale-[1.02]"
+                      : "bg-gradient-to-br from-emerald-50 to-emerald-100 text-emerald-600 hover:shadow-md"
+                  )}
+                >
+                  <p className="text-[9px] font-bold uppercase tracking-widest opacity-70">Buy</p>
+                  <p className="text-lg font-bold">{formatPrice(askPrice)}</p>
+                </button>
+              </div>
+
+              {/* Order Type - Inline */}
+              <div className="flex items-center gap-2 px-5 pt-3">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Type</span>
+                <div className="flex flex-1 gap-1">
+                  {(["market", "limit", "stop"] as OrderType[]).map((type) => (
+                    <button
+                      key={type}
+                      onClick={() => setOrderType(type)}
+                      className={cn(
+                        "flex-1 rounded-lg py-1.5 text-[11px] font-semibold transition-all",
+                        orderType === type
+                          ? "bg-zinc-900 text-white"
+                          : "bg-zinc-100 text-zinc-500 hover:bg-zinc-200"
+                      )}
+                    >
+                      {type.charAt(0).toUpperCase() + type.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Volume - Compact */}
+              <div className="px-5 pt-3">
+                <div className="rounded-xl bg-zinc-100/60 p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Volume</span>
+                    <span className="text-[10px] text-zinc-400">{instrument.leverage}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setVolume((prev) => Math.max(0.01, parseFloat(prev) - 0.01).toFixed(2))}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-base font-bold text-zinc-600 shadow-sm transition-all hover:shadow active:scale-95"
+                    >
+                      −
+                    </button>
+                    <div className="flex-1 rounded-lg bg-white px-3 py-1.5 text-center shadow-sm">
+                      <span className="font-mono text-base font-bold text-zinc-900">{volume}</span>
+                      <span className="ml-1 text-[10px] text-zinc-400">lots</span>
+                    </div>
+                    <button
+                      onClick={() => setVolume((prev) => (parseFloat(prev) + 0.01).toFixed(2))}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-base font-bold text-zinc-600 shadow-sm transition-all hover:shadow active:scale-95"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="mt-2 flex justify-center gap-1">
+                    {["0.01", "0.05", "0.10", "0.50", "1.00"].map((v) => (
+                      <button
+                        key={v}
+                        onClick={() => setVolume(v)}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[10px] font-semibold transition-all",
+                          volume === v 
+                            ? "bg-zinc-900 text-white" 
+                            : "bg-white text-zinc-500 hover:bg-zinc-200"
+                        )}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* SL/TP - Compact Row */}
+              <div className="grid grid-cols-2 gap-2 px-5 pt-3">
+                <div className="rounded-xl bg-zinc-100/60 p-2.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Stop Loss</label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={stopLoss}
+                    onChange={(e) => setStopLoss(e.target.value)}
+                    placeholder="Optional"
+                    className="mt-1 h-8 rounded-lg border-0 bg-white text-center text-sm font-mono shadow-sm placeholder:text-zinc-300"
+                  />
+                </div>
+                <div className="rounded-xl bg-zinc-100/60 p-2.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Take Profit</label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={takeProfit}
+                    onChange={(e) => setTakeProfit(e.target.value)}
+                    placeholder="Optional"
+                    className="mt-1 h-8 rounded-lg border-0 bg-white text-center text-sm font-mono shadow-sm placeholder:text-zinc-300"
+                  />
+                </div>
+              </div>
+
+              {/* Info Row - Ultra Compact */}
+              <div className="flex items-center justify-between px-5 pt-3 text-center">
+                <div>
+                  <p className="text-[9px] uppercase text-zinc-400">Margin</p>
+                  <p className="text-xs font-bold text-zinc-700">${marginRequired}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[9px] text-red-400">Sell</span>
+                  <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-200">
+                    <div
+                      className="h-full bg-gradient-to-r from-red-400 to-emerald-400"
+                      style={{ width: `${instrument.sentiment}%` }}
+                    />
+                  </div>
+                  <span className="text-[9px] text-emerald-500">Buy</span>
+                </div>
+                <div>
+                  <p className="text-[9px] uppercase text-zinc-400">Sentiment</p>
+                  <p className="text-xs font-bold text-emerald-600">{instrument.sentiment}%</p>
+                </div>
+              </div>
+
+              {/* Submit Button */}
+              <div className="p-5 pt-3">
+                <Button
+                  onClick={handleSubmit}
+                  disabled={!direction || isSubmitting}
+                  className={cn(
+                    "h-11 w-full rounded-xl text-sm font-bold shadow-lg transition-all",
+                    direction === "buy" && "bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 shadow-emerald-500/30",
+                    direction === "sell" && "bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 shadow-red-500/30",
+                    !direction && "bg-zinc-200 text-zinc-400 shadow-none"
+                  )}
+                >
+                  {isSubmitting ? (
+                    <span className="flex items-center gap-2">
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                      Processing...
+                    </span>
+                  ) : direction ? (
+                    `Place ${orderType.toUpperCase()} ${direction.toUpperCase()} Order`
+                  ) : (
+                    "Select Buy or Sell"
+                  )}
+                </Button>
+                <p className="mt-2 text-center text-[9px] text-zinc-400">
+                  Trading involves risk. 76% of retail accounts lose money.
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MAIN COMPONENT
 // ============================================================================
 
 export default function MarketsPage() {
@@ -115,6 +396,7 @@ export default function MarketsPage() {
   const [activeCategory, setActiveCategory] = useState<Category | "all">("all");
   const [sortBy, setSortBy] = useState<"symbol" | "change" | "volume">("symbol");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+  const [selectedInstrument, setSelectedInstrument] = useState<Instrument | null>(null);
 
   // Simulate live price updates
   useEffect(() => {
@@ -139,6 +421,14 @@ export default function MarketsPage() {
 
     return () => clearInterval(interval);
   }, []);
+
+  // Update selected instrument with live prices
+  useEffect(() => {
+    if (selectedInstrument) {
+      const updated = instruments.find((i) => i.symbol === selectedInstrument.symbol);
+      if (updated) setSelectedInstrument(updated);
+    }
+  }, [instruments, selectedInstrument]);
 
   // Filter and sort instruments
   const filteredInstruments = useMemo(() => {
@@ -209,14 +499,27 @@ export default function MarketsPage() {
     }
   };
 
-  const formatPrice = (price: number) => {
+  const formatPrice = useCallback((price: number) => {
     if (price >= 1000) return price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (price >= 1) return price.toFixed(4);
     return price.toFixed(6);
+  }, []);
+
+  const openTradeModal = (inst: Instrument) => {
+    setSelectedInstrument(inst);
   };
 
   return (
     <div className="space-y-8 pb-20">
+      {/* Trade Modal */}
+      {selectedInstrument && (
+        <TradeModal
+          instrument={selectedInstrument}
+          onClose={() => setSelectedInstrument(null)}
+          formatPrice={formatPrice}
+        />
+      )}
+
       {/* Hero / Stats Bar */}
       <section className="rounded-3xl border border-white/70 bg-white/80 p-8 backdrop-blur-xl">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
@@ -256,7 +559,11 @@ export default function MarketsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {topGainers.map((inst) => (
-              <div key={inst.symbol} className="flex items-center justify-between rounded-xl bg-zinc-50/50 px-3 py-2">
+              <button
+                key={inst.symbol}
+                onClick={() => openTradeModal(inst)}
+                className="flex w-full items-center justify-between rounded-xl bg-zinc-50/50 px-3 py-2 text-left transition-colors hover:bg-emerald-50"
+              >
                 <div>
                   <p className="text-sm font-semibold text-zinc-900">{inst.symbol}</p>
                   <p className="text-xs text-zinc-500">{inst.name}</p>
@@ -265,7 +572,7 @@ export default function MarketsPage() {
                   <p className="text-sm font-semibold text-zinc-900">{formatPrice(inst.price)}</p>
                   <p className="text-xs font-medium text-emerald-600">+{inst.changePercent.toFixed(2)}%</p>
                 </div>
-              </div>
+              </button>
             ))}
           </CardContent>
         </Card>
@@ -278,7 +585,11 @@ export default function MarketsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {topLosers.map((inst) => (
-              <div key={inst.symbol} className="flex items-center justify-between rounded-xl bg-zinc-50/50 px-3 py-2">
+              <button
+                key={inst.symbol}
+                onClick={() => openTradeModal(inst)}
+                className="flex w-full items-center justify-between rounded-xl bg-zinc-50/50 px-3 py-2 text-left transition-colors hover:bg-red-50"
+              >
                 <div>
                   <p className="text-sm font-semibold text-zinc-900">{inst.symbol}</p>
                   <p className="text-xs text-zinc-500">{inst.name}</p>
@@ -287,7 +598,7 @@ export default function MarketsPage() {
                   <p className="text-sm font-semibold text-zinc-900">{formatPrice(inst.price)}</p>
                   <p className="text-xs font-medium text-red-500">{inst.changePercent.toFixed(2)}%</p>
                 </div>
-              </div>
+              </button>
             ))}
           </CardContent>
         </Card>
@@ -300,7 +611,11 @@ export default function MarketsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {mostActive.map((inst) => (
-              <div key={inst.symbol} className="flex items-center justify-between rounded-xl bg-zinc-50/50 px-3 py-2">
+              <button
+                key={inst.symbol}
+                onClick={() => openTradeModal(inst)}
+                className="flex w-full items-center justify-between rounded-xl bg-zinc-50/50 px-3 py-2 text-left transition-colors hover:bg-blue-50"
+              >
                 <div>
                   <p className="text-sm font-semibold text-zinc-900">{inst.symbol}</p>
                   <p className="text-xs text-zinc-500">{inst.name}</p>
@@ -309,7 +624,7 @@ export default function MarketsPage() {
                   <p className="text-sm font-semibold text-zinc-900">{formatPrice(inst.price)}</p>
                   <p className="text-xs text-zinc-500">Vol: {inst.volume}</p>
                 </div>
-              </div>
+              </button>
             ))}
           </CardContent>
         </Card>
@@ -467,8 +782,12 @@ export default function MarketsPage() {
                     <p className="text-sm text-zinc-600">{inst.spread}</p>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <Button size="sm" className="rounded-full" asChild>
-                      <a href="/workspace">Trade</a>
+                    <Button
+                      size="sm"
+                      className="rounded-full"
+                      onClick={() => openTradeModal(inst)}
+                    >
+                      Trade
                     </Button>
                   </td>
                 </tr>

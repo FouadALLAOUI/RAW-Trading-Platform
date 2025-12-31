@@ -8,7 +8,7 @@ const NAV_LINKS = [
   { label: "Home", href: "/" },
   { label: "About RAW", href: "/#about" },
   { label: "Trading", href: "/trading" },
-  { label: "Markets", href: "/trading#instruments" },
+  { label: "Markets", href: "/markets" },
   { label: "Reviews", href: "#reviews" },
   { label: "Pricing", href: "#pricing" },
   { label: "Support", href: "#support" },

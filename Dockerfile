@@ -28,4 +28,5 @@ COPY --from=builder /app/.next/static ./public/.next/static
 EXPOSE 3000
 CMD ["node", "server.js"]
 
-##--
+
+

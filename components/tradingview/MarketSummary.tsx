@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, memo } from "react";
+import { useEffect, useRef, memo, useMemo } from "react";
 
 interface MarketSummaryProps {
   width?: number | string;
@@ -65,34 +65,39 @@ function MarketSummaryComponent({
   backgroundColor = "#ffffff",
 }: MarketSummaryProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const scriptLoadedRef = useRef(false);
+
+  const configString = useMemo(() => JSON.stringify({
+    width: "100%",
+    height: "100%",
+    symbolsGroups: defaultSymbolsGroups,
+    showSymbolLogo,
+    isTransparent,
+    colorTheme,
+    locale,
+    backgroundColor: isTransparent ? "rgba(0,0,0,0)" : backgroundColor,
+  }), [colorTheme]); // Only essential props
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || scriptLoadedRef.current) return;
 
+    scriptLoadedRef.current = true;
     containerRef.current.innerHTML = "";
 
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js";
     script.async = true;
-    script.innerHTML = JSON.stringify({
-      width: "100%",
-      height: "100%",
-      symbolsGroups: defaultSymbolsGroups,
-      showSymbolLogo,
-      isTransparent,
-      colorTheme,
-      locale,
-      backgroundColor: isTransparent ? "rgba(0,0,0,0)" : backgroundColor,
-    });
+    script.innerHTML = configString;
 
     containerRef.current.appendChild(script);
 
     return () => {
+      scriptLoadedRef.current = false;
       if (containerRef.current) {
         containerRef.current.innerHTML = "";
       }
     };
-  }, [colorTheme, isTransparent, showSymbolLogo, locale, backgroundColor]);
+  }, [configString]);
 
   return (
     <div className="tradingview-widget-container" style={{ width, height }}>

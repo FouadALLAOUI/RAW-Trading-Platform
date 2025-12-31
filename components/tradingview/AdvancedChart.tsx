@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, memo } from "react";
+import { useEffect, useRef, memo, useMemo } from "react";
 
 interface AdvancedChartProps {
   symbol?: string;
@@ -29,6 +29,11 @@ interface AdvancedChartProps {
   withdateranges?: boolean;
 }
 
+// Default values as constants to prevent recreation
+const DEFAULT_WATCHLIST: string[] = [];
+const DEFAULT_STUDIES: string[] = [];
+const DEFAULT_COMPARE_SYMBOLS: { symbol: string; position: string }[] = [];
+
 function AdvancedChartComponent({
   symbol = "NASDAQ:AAPL",
   width = "100%",
@@ -48,63 +53,64 @@ function AdvancedChartComponent({
   calendar = false,
   details = false,
   hotlist = false,
-  watchlist = [],
-  studies = [],
-  compareSymbols = [],
+  watchlist = DEFAULT_WATCHLIST,
+  studies = DEFAULT_STUDIES,
+  compareSymbols = DEFAULT_COMPARE_SYMBOLS,
   backgroundColor = "#ffffff",
   gridColor = "rgba(46, 46, 46, 0.06)",
   withdateranges = false,
 }: AdvancedChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const scriptLoadedRef = useRef(false);
+
+  // Memoize config to prevent unnecessary re-renders
+  const configString = useMemo(() => JSON.stringify({
+    symbol,
+    width: autosize ? "100%" : width,
+    height: autosize ? "100%" : height,
+    autosize,
+    interval,
+    timezone,
+    theme: colorTheme,
+    style,
+    locale,
+    allow_symbol_change: allowSymbolChange,
+    hide_top_toolbar: hideTopToolbar,
+    hide_side_toolbar: hideSideToolbar,
+    hide_legend: hideLegend,
+    hide_volume: hideVolume,
+    save_image: saveImage,
+    calendar,
+    details,
+    hotlist,
+    watchlist,
+    studies,
+    compareSymbols,
+    backgroundColor: colorTheme === "light" ? backgroundColor : "#1e1e1e",
+    gridColor,
+    withdateranges,
+  }), [symbol, colorTheme, interval, style]); // Only re-create on essential prop changes
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || scriptLoadedRef.current) return;
 
+    scriptLoadedRef.current = true;
     containerRef.current.innerHTML = "";
 
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
     script.async = true;
-    script.innerHTML = JSON.stringify({
-      symbol,
-      width: autosize ? "100%" : width,
-      height: autosize ? "100%" : height,
-      autosize,
-      interval,
-      timezone,
-      theme: colorTheme,
-      style,
-      locale,
-      allow_symbol_change: allowSymbolChange,
-      hide_top_toolbar: hideTopToolbar,
-      hide_side_toolbar: hideSideToolbar,
-      hide_legend: hideLegend,
-      hide_volume: hideVolume,
-      save_image: saveImage,
-      calendar,
-      details,
-      hotlist,
-      watchlist,
-      studies,
-      compareSymbols,
-      backgroundColor: colorTheme === "light" ? backgroundColor : "#1e1e1e",
-      gridColor,
-      withdateranges,
-    });
+    script.innerHTML = configString;
 
     containerRef.current.appendChild(script);
 
     return () => {
+      scriptLoadedRef.current = false;
       if (containerRef.current) {
         containerRef.current.innerHTML = "";
       }
     };
-  }, [
-    symbol, width, height, colorTheme, autosize, interval, timezone, style, locale,
-    allowSymbolChange, hideTopToolbar, hideSideToolbar, hideLegend, hideVolume,
-    saveImage, calendar, details, hotlist, watchlist, studies, compareSymbols,
-    backgroundColor, gridColor, withdateranges
-  ]);
+  }, [configString]);
 
   return (
     <div 

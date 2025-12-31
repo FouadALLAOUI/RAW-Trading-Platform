@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, memo } from "react";
+import { useEffect, useRef, memo, useMemo } from "react";
 
 interface TechnicalAnalysisProps {
   symbol?: string;
@@ -26,35 +26,40 @@ function TechnicalAnalysisComponent({
   locale = "en",
 }: TechnicalAnalysisProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const scriptLoadedRef = useRef(false);
+
+  const configString = useMemo(() => JSON.stringify({
+    symbol,
+    width: "100%",
+    height: "100%",
+    colorTheme,
+    isTransparent,
+    showIntervalTabs,
+    displayMode,
+    interval,
+    locale,
+  }), [symbol, colorTheme, interval]); // Only essential props
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || scriptLoadedRef.current) return;
 
+    scriptLoadedRef.current = true;
     containerRef.current.innerHTML = "";
 
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js";
     script.async = true;
-    script.innerHTML = JSON.stringify({
-      symbol,
-      width: "100%",
-      height: "100%",
-      colorTheme,
-      isTransparent,
-      showIntervalTabs,
-      displayMode,
-      interval,
-      locale,
-    });
+    script.innerHTML = configString;
 
     containerRef.current.appendChild(script);
 
     return () => {
+      scriptLoadedRef.current = false;
       if (containerRef.current) {
         containerRef.current.innerHTML = "";
       }
     };
-  }, [symbol, colorTheme, isTransparent, showIntervalTabs, displayMode, interval, locale]);
+  }, [configString]);
 
   return (
     <div className="tradingview-widget-container" style={{ width, height }}>

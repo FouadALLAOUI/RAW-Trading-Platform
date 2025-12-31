@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, memo } from "react";
+import { useEffect, useRef, memo, useMemo } from "react";
 
 interface MarketOverviewProps {
   width?: number | string;
@@ -74,44 +74,49 @@ function MarketOverviewComponent({
   locale = "en",
 }: MarketOverviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const scriptLoadedRef = useRef(false);
+
+  const configString = useMemo(() => JSON.stringify({
+    colorTheme,
+    dateRange: "12M",
+    showSymbolLogo: true,
+    isTransparent: false,
+    showFloatingTooltip: false,
+    locale: "en",
+    width: "100%",
+    height: "100%",
+    plotLineColorGrowing: "rgba(41, 98, 255, 1)",
+    plotLineColorFalling: "rgba(41, 98, 255, 1)",
+    gridLineColor: "rgba(240, 243, 250, 0)",
+    scaleFontColor: colorTheme === "light" ? "rgba(106, 109, 120, 1)" : "rgba(209, 212, 220, 1)",
+    belowLineFillColorGrowing: "rgba(41, 98, 255, 0.12)",
+    belowLineFillColorFalling: "rgba(41, 98, 255, 0.12)",
+    belowLineFillColorGrowingBottom: "rgba(41, 98, 255, 0)",
+    belowLineFillColorFallingBottom: "rgba(41, 98, 255, 0)",
+    symbolActiveColor: "rgba(41, 98, 255, 0.12)",
+    tabs: defaultTabs,
+  }), [colorTheme]); // Only essential props
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || scriptLoadedRef.current) return;
 
+    scriptLoadedRef.current = true;
     containerRef.current.innerHTML = "";
 
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-market-overview.js";
     script.async = true;
-    script.innerHTML = JSON.stringify({
-      colorTheme,
-      dateRange,
-      showSymbolLogo,
-      isTransparent,
-      showFloatingTooltip,
-      locale,
-      width: "100%",
-      height: "100%",
-      plotLineColorGrowing: "rgba(41, 98, 255, 1)",
-      plotLineColorFalling: "rgba(41, 98, 255, 1)",
-      gridLineColor: "rgba(240, 243, 250, 0)",
-      scaleFontColor: colorTheme === "light" ? "rgba(106, 109, 120, 1)" : "rgba(209, 212, 220, 1)",
-      belowLineFillColorGrowing: "rgba(41, 98, 255, 0.12)",
-      belowLineFillColorFalling: "rgba(41, 98, 255, 0.12)",
-      belowLineFillColorGrowingBottom: "rgba(41, 98, 255, 0)",
-      belowLineFillColorFallingBottom: "rgba(41, 98, 255, 0)",
-      symbolActiveColor: "rgba(41, 98, 255, 0.12)",
-      tabs: defaultTabs,
-    });
+    script.innerHTML = configString;
 
     containerRef.current.appendChild(script);
 
     return () => {
+      scriptLoadedRef.current = false;
       if (containerRef.current) {
         containerRef.current.innerHTML = "";
       }
     };
-  }, [colorTheme, isTransparent, showSymbolLogo, showFloatingTooltip, dateRange, locale]);
+  }, [configString]);
 
   return (
     <div className="tradingview-widget-container" style={{ width, height }}>

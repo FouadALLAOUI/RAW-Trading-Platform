@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, memo } from "react";
 import {
   AreaSeries,
   HistogramSeries,
@@ -16,6 +16,100 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { saveWorkspacePreferencesAction } from "@/app/(app)/workspace/actions";
 import type { WorkspacePreferences } from "@/lib/users";
+import { AdvancedChart, TechnicalAnalysis, MarketSummary, MiniChart } from "@/components/tradingview";
+
+// ============================================================================
+// STABLE TRADINGVIEW WIDGETS - These won't re-render with market updates
+// ============================================================================
+
+const StableAdvancedChart = memo(function StableAdvancedChart() {
+  return (
+    <div className="h-[500px] w-full overflow-hidden rounded-2xl border border-zinc-100">
+      <AdvancedChart
+        symbol="FX:EURUSD"
+        height={500}
+        colorTheme="light"
+        interval="60"
+        allowSymbolChange={true}
+        hideTopToolbar={false}
+        hideSideToolbar={false}
+        withdateranges={true}
+        details={true}
+        calendar={false}
+      />
+    </div>
+  );
+});
+
+const StableMiniCharts = memo(function StableMiniCharts() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <Card className="overflow-hidden border-white/70 bg-white/80 backdrop-blur-xl p-0">
+        <CardContent className="p-0">
+          <MiniChart symbol="FX:GBPUSD" height={180} colorTheme="light" />
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden border-white/70 bg-white/80 backdrop-blur-xl p-0">
+        <CardContent className="p-0">
+          <MiniChart symbol="CRYPTO:BTCUSD" height={180} colorTheme="light" />
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden border-white/70 bg-white/80 backdrop-blur-xl p-0">
+        <CardContent className="p-0">
+          <MiniChart symbol="TVC:GOLD" height={180} colorTheme="light" />
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden border-white/70 bg-white/80 backdrop-blur-xl p-0">
+        <CardContent className="p-0">
+          <MiniChart symbol="FOREXCOM:NSXUSD" height={180} colorTheme="light" />
+        </CardContent>
+      </Card>
+    </div>
+  );
+});
+
+const StableTechnicalAnalysis = memo(function StableTechnicalAnalysis() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card className="overflow-hidden border-white/70 bg-white/80 backdrop-blur-xl">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <span className="text-xl">📊</span>
+            EUR/USD Technical Analysis
+          </CardTitle>
+          <CardDescription>Buy/Sell/Hold ratings based on technical indicators</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="h-[350px]">
+            <TechnicalAnalysis symbol="FX:EURUSD" height={350} colorTheme="light" />
+          </div>
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden border-white/70 bg-white/80 backdrop-blur-xl">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <span className="text-xl">₿</span>
+            BTC/USD Technical Analysis
+          </CardTitle>
+          <CardDescription>Crypto market sentiment indicators</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="h-[350px]">
+            <TechnicalAnalysis symbol="CRYPTO:BTCUSD" height={350} colorTheme="light" />
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+});
+
+const StableMarketSummary = memo(function StableMarketSummary() {
+  return (
+    <div className="h-[350px] overflow-hidden">
+      <MarketSummary height={350} colorTheme="light" />
+    </div>
+  );
+});
 
 const BASE_MARKETS = [
   { symbol: "EUR/USD", price: 1.0842, change: 0.12 },
@@ -467,8 +561,18 @@ export function TradingWorkspace({ user, preferences }: TradingWorkspaceProps) {
 
           <Card>
             <CardHeader>
-              <CardTitle>Watchlists</CardTitle>
-              <CardDescription>Custom + desk defaults</CardDescription>
+              <CardTitle>TradingView Watchlist</CardTitle>
+              <CardDescription>Live market data</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <StableMarketSummary />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Custom Watchlists</CardTitle>
+              <CardDescription>Your favorites</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {WATCHLIST.map((asset) => (
@@ -585,55 +689,24 @@ export function TradingWorkspace({ user, preferences }: TradingWorkspaceProps) {
           <Card className="bg-white/95">
             <CardHeader className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <CardTitle>Interactive Trading Chart</CardTitle>
-                <CardDescription>Timeframes, indicators, zoom, and pan</CardDescription>
+                <CardTitle>TradingView Advanced Chart</CardTitle>
+                <CardDescription>Professional trading chart with full features</CardDescription>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {TIMEFRAMES.map((timeframe) => (
-                  <button
-                    key={timeframe}
-                    type="button"
-                    onClick={() => handleTimeframeChange(timeframe)}
-                    className={cn(
-                      "rounded-full border px-3 py-1 text-xs font-semibold",
-                      activeTimeframe === timeframe
-                        ? "border-black bg-black text-white"
-                        : "border-zinc-200 bg-white text-zinc-500 hover:border-zinc-400"
-                    )}
-                  >
-                    {timeframe}
-                  </button>
-                ))}
+              <div className="flex items-center gap-2">
+                <span className="flex h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="text-xs font-semibold text-emerald-600">Live</span>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div ref={chartContainerRef} className="h-[320px] w-full overflow-hidden rounded-2xl border border-zinc-100" />
-              <div className="flex flex-wrap items-center gap-3">
-                {INDICATORS.map((indicator) => (
-                  <button
-                    key={indicator}
-                    type="button"
-                    onClick={() => toggleIndicator(indicator)}
-                    className={cn(
-                      "rounded-full border px-4 py-1 text-xs font-semibold transition",
-                      activeIndicators[indicator]
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"
-                    )}
-                  >
-                    {indicator}
-                  </button>
-                ))}
-                <Button size="sm" variant="outline" className="ml-auto" onClick={() => persistPreferences(composePreferences())} disabled={isSaving}>
-                  Sync changes
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-4 text-xs text-zinc-500">
-                <span>Zoom with scroll • drag to pan • double-click to reset</span>
-                <span>Session layouts auto-restore</span>
-              </div>
+              <StableAdvancedChart />
             </CardContent>
           </Card>
+
+          {/* Mini Charts Grid */}
+          <StableMiniCharts />
+
+          {/* Technical Analysis Section */}
+          <StableTechnicalAnalysis />
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>

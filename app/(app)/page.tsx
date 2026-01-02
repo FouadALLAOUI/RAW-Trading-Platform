@@ -79,7 +79,7 @@ export default function DashboardPage() {
               <a href="/markets">View Markets</a>
             </Button>
             <Button size="lg" variant="subtle" asChild>
-              <a href="#reviews">Analyze Performance</a>
+              <a href="/performance">Analyze Performance</a>
             </Button>
           </div>
         </div>

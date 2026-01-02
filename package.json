@@ -19,6 +19,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lightweight-charts": "^5.1.0",
+    "lucide-react": "^0.562.0",
     "mime-types": "^3.0.2",
     "next": "16.0.10",
     "react": "19.2.1",
@@ -36,8 +37,8 @@
     "electron-builder": "^25.1.7",
     "eslint": "^9",
     "eslint-config-next": "16.0.10",
-    "tsx": "^4.19.1",
     "tailwindcss": "^4",
+    "tsx": "^4.19.1",
     "typescript": "^5",
     "wait-on": "^7.2.0"
   }

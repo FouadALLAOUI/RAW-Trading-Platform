@@ -1,8 +1,8 @@
 "use client";
 
-import { useFormState } from "react-dom";
+import { useActionState } from "react";
 import Link from "next/link";
-import { Input } from "@/components/ui/input";
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { registerAction } from "../actions";
@@ -23,7 +23,7 @@ const STATS = [
 ];
 
 export default function RegisterPage() {
-  const [state, formAction] = useFormState(registerAction, undefined);
+  const [state, formAction] = useActionState(registerAction, undefined);
 
   return (
     <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">

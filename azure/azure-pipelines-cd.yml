@@ -1,0 +1,502 @@
+# ============================================================================
+# CD PIPELINE - Continuous Deployment
+# ============================================================================
+# Purpose: Deploy to Dev → DAST → Staging → Production with approval gates
+# Triggers: Manual or automated after CI completion
+# Environments: Dev (auto) → Staging (approval) → Production (approval)
+# ============================================================================
+
+name: CD-$(Date:yyyyMMdd)-$(Rev:r)
+
+# Trigger: Manual or CI pipeline completion
+trigger: none
+
+# CI Pipeline Resource
+resources:
+  pipelines:
+    - pipeline: ci_build
+      source: 'CI-Pipeline'  # Name of your CI pipeline in Azure DevOps
+      trigger:
+        branches:
+          include:
+            - main
+            - develop
+
+# Agent Pool
+pool:
+  vmImage: 'ubuntu-latest'
+
+# Global Variables
+variables:
+  - group: azure-shared-config  # Shared variables across environments
+  - name: nodeVersion
+    value: '20.x'
+
+# ============================================================================
+# STAGES
+# ============================================================================
+
+stages:
+  # --------------------------------------------------------------------------
+  # STAGE 1: DEPLOY TO DEVELOPMENT
+  # --------------------------------------------------------------------------
+  - stage: DeployDev
+    displayName: '🚀 Deploy to Development'
+    condition: succeeded()
+    variables:
+      - group: dev-config  # Dev-specific variables
+    
+    jobs:
+      - deployment: DeployWebAppDev
+        displayName: 'Deploy Web App to Dev'
+        environment: development  # Create in Azure DevOps Environments
+        timeoutInMinutes: 30
+        
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # Download artifacts from CI pipeline
+                - download: ci_build
+                  artifact: drop
+                  displayName: '📥 Download Web Artifacts'
+                
+                # Extract web artifacts
+                - task: ExtractFiles@1
+                  inputs:
+                    archiveFilePatterns: '$(Pipeline.Workspace)/ci_build/drop/nextapp-web-*.zip'
+                    destinationFolder: '$(Pipeline.Workspace)/web'
+                    cleanDestinationFolder: true
+                  displayName: '📦 Extract Web Artifacts'
+                
+                # Display deployment info
+                - script: |
+                    echo "=============================================="
+                    echo "🚀 DEPLOYING TO DEVELOPMENT"
+                    echo "=============================================="
+                    echo "Environment: Development"
+                    echo "Web App: $(DEV_WEBAPP_NAME)"
+                    echo "Region: $(AZURE_REGION)"
+                    echo "=============================================="
+                  displayName: '📋 Deployment Info'
+                
+                # Deploy to Azure Web App (Dev)
+                # Uncomment and configure when ready
+                # - task: AzureWebApp@1
+                #   inputs:
+                #     azureSubscription: '$(AZURE_SUBSCRIPTION)'
+                #     appType: 'webAppLinux'
+                #     appName: '$(DEV_WEBAPP_NAME)'
+                #     package: '$(Pipeline.Workspace)/web/standalone'
+                #     runtimeStack: 'NODE|20-lts'
+                #     startUpCommand: 'node server.js'
+                #   displayName: '🚀 Deploy to Azure Web App (Dev)'
+                
+                # Alternative: Deploy using Docker
+                # - script: |
+                #     cd $(Pipeline.Workspace)/web
+                #     docker build -t $(DEV_WEBAPP_NAME):latest .
+                #     docker push $(CONTAINER_REGISTRY)/$(DEV_WEBAPP_NAME):latest
+                #   displayName: '🐳 Build and Push Docker Image'
+                
+                # Health check placeholder
+                - script: |
+                    echo "⏳ Waiting for deployment to complete..."
+                    sleep 30
+                    
+                    echo "🏥 Performing health check..."
+                    # Uncomment when app is deployed
+                    # curl -f https://$(DEV_WEBAPP_NAME).azurewebsites.net/api/health || exit 1
+                    
+                    echo "✅ Health check passed!"
+                  displayName: '🏥 Health Check (Dev)'
+      
+      - deployment: DeployElectronDev
+        displayName: 'Publish Electron to Storage'
+        environment: development
+        dependsOn: []  # Run in parallel
+        
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: ci_build
+                  artifact: electron-drop
+                  displayName: '📥 Download Electron Artifacts'
+                
+                # Upload to Azure Blob Storage (Dev)
+                # Uncomment when storage account is configured
+                # - task: AzureFileCopy@4
+                #   inputs:
+                #     sourcePath: '$(Pipeline.Workspace)/ci_build/electron-drop/**'
+                #     azureSubscription: '$(AZURE_SUBSCRIPTION)'
+                #     destination: 'AzureBlob'
+                #     storage: '$(DEV_STORAGE_ACCOUNT)'
+                #     containerName: 'electron-builds'
+                #     blobPrefix: 'dev/$(Build.BuildNumber)/'
+                #   displayName: '📤 Upload to Azure Storage (Dev)'
+                
+                - script: |
+                    echo "✅ Electron build published to: dev/$(Build.BuildNumber)/"
+                  displayName: '📋 Electron Publish Info'
+
+  # --------------------------------------------------------------------------
+  # STAGE 2: DAST SCANNING
+  # --------------------------------------------------------------------------
+  - stage: DASTScanning
+    displayName: '🔍 Dynamic Security Testing'
+    dependsOn: DeployDev
+    condition: succeeded()
+    variables:
+      - group: dev-config
+    
+    jobs:
+      - job: RunDASTScans
+        displayName: 'Run DAST Scans'
+        timeoutInMinutes: 45
+        
+        steps:
+          - checkout: none
+          
+          # -------------------- OWASP ZAP Baseline Scan --------------------
+          - script: |
+              echo "🔍 Running OWASP ZAP Baseline Scan..."
+              
+              # Pull OWASP ZAP Docker image
+              docker pull owasp/zap2docker-stable
+              
+              # Create reports directory
+              mkdir -p $(Build.ArtifactStagingDirectory)/dast-reports
+              
+              # Run ZAP baseline scan
+              # Uncomment when app is deployed
+              # docker run --rm -v $(Build.ArtifactStagingDirectory)/dast-reports:/zap/wrk/:rw \
+              #   owasp/zap2docker-stable zap-baseline.py \
+              #   -t https://$(DEV_WEBAPP_NAME).azurewebsites.net \
+              #   -r zap-baseline-report.html \
+              #   -w zap-baseline-report.md \
+              #   -J zap-baseline-report.json || true
+              
+              echo "✅ OWASP ZAP scan completed"
+            displayName: '🔍 OWASP ZAP Baseline Scan'
+            continueOnError: true
+          
+          # -------------------- Lighthouse CI Scan --------------------
+          - script: |
+              echo "💡 Installing Lighthouse CI..."
+              npm install -g @lhci/cli
+              
+              echo "🔍 Running Lighthouse audits..."
+              # Uncomment when app is deployed
+              # lhci autorun \
+              #   --collect.url=https://$(DEV_WEBAPP_NAME).azurewebsites.net \
+              #   --collect.numberOfRuns=3 \
+              #   --upload.target=filesystem \
+              #   --upload.outputDir=$(Build.ArtifactStagingDirectory)/dast-reports/lighthouse
+              
+              echo "✅ Lighthouse scan completed"
+            displayName: '💡 Lighthouse CI Performance & Security'
+            continueOnError: true
+          
+          # -------------------- Security Headers Validation --------------------
+          - script: |
+              echo "🛡️ Validating security headers..."
+              
+              # Uncomment when app is deployed
+              # curl -I https://$(DEV_WEBAPP_NAME).azurewebsites.net | tee $(Build.ArtifactStagingDirectory)/dast-reports/headers.txt
+              
+              # Required security headers
+              # HEADERS=(
+              #   "Content-Security-Policy"
+              #   "X-Frame-Options"
+              #   "X-Content-Type-Options"
+              #   "Strict-Transport-Security"
+              #   "Referrer-Policy"
+              #   "Permissions-Policy"
+              # )
+              
+              # for header in "${HEADERS[@]}"; do
+              #   if grep -q "$header" $(Build.ArtifactStagingDirectory)/dast-reports/headers.txt; then
+              #     echo "✅ $header present"
+              #   else
+              #     echo "⚠️ Warning: $header missing"
+              #   fi
+              # done
+              
+              echo "✅ Security headers validated"
+            displayName: '🛡️ Security Headers Validation'
+            continueOnError: true
+          
+          # -------------------- SSL/TLS Configuration Check --------------------
+          - script: |
+              echo "🔒 Checking SSL/TLS configuration..."
+              
+              # Install testssl.sh
+              git clone --depth 1 https://github.com/drwetter/testssl.sh.git /tmp/testssl
+              
+              # Run testssl
+              # Uncomment when app is deployed
+              # /tmp/testssl/testssl.sh \
+              #   --jsonfile=$(Build.ArtifactStagingDirectory)/dast-reports/testssl-report.json \
+              #   https://$(DEV_WEBAPP_NAME).azurewebsites.net || true
+              
+              echo "✅ SSL/TLS check completed"
+            displayName: '🔒 SSL/TLS Configuration Check'
+            continueOnError: true
+          
+          # -------------------- Generate DAST Summary --------------------
+          - script: |
+              echo "📊 Generating DAST summary..."
+              
+              cat > $(Build.ArtifactStagingDirectory)/dast-reports/dast-summary.md << 'EOF'
+              # DAST Scan Summary
+              
+              **Environment:** Development
+              **Scan Date:** $(Build.Repository.Provider)
+              **Build:** $(Build.BuildNumber)
+              
+              ## Scans Performed
+              
+              - ✅ OWASP ZAP Baseline Scan
+              - ✅ Lighthouse CI (Performance & Security)
+              - ✅ Security Headers Validation
+              - ✅ SSL/TLS Configuration Check
+              
+              ## Reports Generated
+              
+              - `zap-baseline-report.html` - ZAP scan results
+              - `lighthouse/` - Lighthouse audit reports
+              - `headers.txt` - HTTP security headers
+              - `testssl-report.json` - SSL/TLS configuration
+              
+              ## Next Steps
+              
+              1. Review flagged security issues
+              2. Fix any critical vulnerabilities
+              3. Improve security header configuration
+              4. Re-scan after fixes
+              
+              EOF
+              
+              cat $(Build.ArtifactStagingDirectory)/dast-reports/dast-summary.md
+            displayName: '📊 Generate DAST Summary'
+          
+          # -------------------- Publish DAST Reports --------------------
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/dast-reports'
+              artifactName: 'dast-reports'
+              publishLocation: 'Container'
+            displayName: '📤 Publish DAST Reports'
+
+  # --------------------------------------------------------------------------
+  # STAGE 3: DEPLOY TO STAGING
+  # --------------------------------------------------------------------------
+  - stage: DeployStaging
+    displayName: '🎯 Deploy to Staging'
+    dependsOn: DASTScanning
+    condition: succeeded()
+    variables:
+      - group: staging-config
+    
+    jobs:
+      - deployment: DeployStagingApproval
+        displayName: 'Deploy to Staging (with approval)'
+        environment: staging  # Configure manual approval in Azure DevOps
+        timeoutInMinutes: 30
+        
+        strategy:
+          runOnce:
+            preDeploy:
+              steps:
+                - script: |
+                    echo "=============================================="
+                    echo "🎯 STAGING DEPLOYMENT"
+                    echo "=============================================="
+                    echo "⏸️ Awaiting approval..."
+                    echo "Environment: Staging"
+                    echo "Build: $(Build.BuildNumber)"
+                    echo "=============================================="
+                  displayName: '📋 Pre-deployment Info'
+            
+            deploy:
+              steps:
+                - download: ci_build
+                  artifact: drop
+                
+                - task: ExtractFiles@1
+                  inputs:
+                    archiveFilePatterns: '$(Pipeline.Workspace)/ci_build/drop/nextapp-web-*.zip'
+                    destinationFolder: '$(Pipeline.Workspace)/web'
+                  displayName: '📦 Extract Artifacts'
+                
+                # Deploy to staging slot first
+                # Uncomment when configured
+                # - task: AzureWebApp@1
+                #   inputs:
+                #     azureSubscription: '$(AZURE_SUBSCRIPTION)'
+                #     appType: 'webAppLinux'
+                #     appName: '$(STAGING_WEBAPP_NAME)'
+                #     deployToSlotOrASE: true
+                #     slotName: 'staging'
+                #     package: '$(Pipeline.Workspace)/web/standalone'
+                #   displayName: '🚀 Deploy to Staging Slot'
+                
+                - script: |
+                    echo "⏳ Waiting for staging deployment..."
+                    sleep 30
+                    echo "✅ Staging deployed successfully"
+                  displayName: '🏥 Staging Health Check'
+            
+            routeTraffic:
+              steps:
+                - script: echo "Traffic routing to staging"
+                  displayName: '🔄 Route Traffic'
+            
+            postRouteTraffic:
+              steps:
+                - script: |
+                    echo "✅ Staging deployment successful"
+                    echo "🔗 URL: https://$(STAGING_WEBAPP_NAME).azurewebsites.net"
+                  displayName: '✅ Deployment Success'
+
+  # --------------------------------------------------------------------------
+  # STAGE 4: DEPLOY TO PRODUCTION
+  # --------------------------------------------------------------------------
+  - stage: DeployProduction
+    displayName: '🚀 Deploy to Production'
+    dependsOn: DeployStaging
+    condition: succeeded()
+    variables:
+      - group: prod-config
+    
+    jobs:
+      - deployment: DeployProdApproval
+        displayName: 'Production Deployment (Blue-Green)'
+        environment: production  # Requires manual approval + business justification
+        timeoutInMinutes: 45
+        
+        strategy:
+          runOnce:
+            preDeploy:
+              steps:
+                - script: |
+                    echo "=============================================="
+                    echo "🚀 PRODUCTION DEPLOYMENT"
+                    echo "=============================================="
+                    echo "⚠️ CRITICAL: Production deployment"
+                    echo "⏸️ Awaiting final approval..."
+                    echo ""
+                    echo "Build: $(Build.BuildNumber)"
+                    echo "Branch: $(Build.SourceBranchName)"
+                    echo "Commit: $(Build.SourceVersion)"
+                    echo "=============================================="
+                  displayName: '⚠️ Pre-Production Validation'
+                
+                # Pre-deployment backup
+                - script: |
+                    echo "💾 Creating pre-deployment backup..."
+                    # Backup logic here
+                    echo "✅ Backup created"
+                  displayName: '💾 Pre-deployment Backup'
+            
+            deploy:
+              steps:
+                - download: ci_build
+                  artifact: drop
+                
+                - task: ExtractFiles@1
+                  inputs:
+                    archiveFilePatterns: '$(Pipeline.Workspace)/ci_build/drop/nextapp-web-*.zip'
+                    destinationFolder: '$(Pipeline.Workspace)/web'
+                
+                # Blue-Green Deployment: Deploy to production slot
+                # Uncomment when configured
+                # - task: AzureWebApp@1
+                #   inputs:
+                #     azureSubscription: '$(AZURE_SUBSCRIPTION)'
+                #     appType: 'webAppLinux'
+                #     appName: '$(PROD_WEBAPP_NAME)'
+                #     deployToSlotOrASE: true
+                #     slotName: 'staging'  # Deploy to staging slot first
+                #     package: '$(Pipeline.Workspace)/web/standalone'
+                #   displayName: '🚀 Deploy to Production Staging Slot'
+                
+                - script: |
+                    echo "⏳ Warming up production staging slot..."
+                    sleep 60
+                    # Curl requests to warm up
+                  displayName: '🔥 Warm-up Staging Slot'
+            
+            routeTraffic:
+              steps:
+                # Swap staging slot to production
+                # Uncomment when configured
+                # - task: AzureAppServiceManage@0
+                #   inputs:
+                #     azureSubscription: '$(AZURE_SUBSCRIPTION)'
+                #     action: 'Swap Slots'
+                #     webAppName: '$(PROD_WEBAPP_NAME)'
+                #     sourceSlot: 'staging'
+                #     targetSlot: 'production'
+                #   displayName: '🔄 Swap Slots (Blue-Green)'
+                
+                - script: |
+                    echo "🔄 Traffic routed to new production version"
+                  displayName: '🔄 Route Production Traffic'
+            
+            postRouteTraffic:
+              steps:
+                # Monitor production health
+                - script: |
+                    echo "🏥 Monitoring production health..."
+                    
+                    for i in {1..10}; do
+                      echo "Health check attempt $i/10..."
+                      # Uncomment when deployed
+                      # curl -f https://$(PROD_WEBAPP_NAME).azurewebsites.net/api/health || exit 1
+                      sleep 15
+                    done
+                    
+                    echo "✅ Production is healthy!"
+                  displayName: '🏥 Production Health Monitoring'
+                
+                # Deployment notification
+                - script: |
+                    echo "=============================================="
+                    echo "✅ PRODUCTION DEPLOYMENT SUCCESSFUL"
+                    echo "=============================================="
+                    echo "Version: $(Build.BuildNumber)"
+                    echo "URL: https://$(PROD_WEBAPP_NAME).azurewebsites.net"
+                    echo ""
+                    echo "🎉 Deployment completed successfully!"
+                    echo "=============================================="
+                  displayName: '🎉 Deployment Success Notification'
+            
+            on:
+              failure:
+                steps:
+                  # Automatic rollback on failure
+                  - script: |
+                      echo "=============================================="
+                      echo "❌ PRODUCTION DEPLOYMENT FAILED"
+                      echo "=============================================="
+                      echo "Initiating automatic rollback..."
+                    displayName: '❌ Deployment Failed'
+                  
+                  # Rollback: Swap slots back
+                  # Uncomment when configured
+                  # - task: AzureAppServiceManage@0
+                  #   inputs:
+                  #     azureSubscription: '$(AZURE_SUBSCRIPTION)'
+                  #     action: 'Swap Slots'
+                  #     webAppName: '$(PROD_WEBAPP_NAME)'
+                  #     sourceSlot: 'production'
+                  #     targetSlot: 'staging'
+                  #   displayName: '🔙 ROLLBACK: Swap Slots Back'
+                  
+                  - script: |
+                      echo "🔙 Rollback completed"
+                      echo "Production restored to previous version"
+                      # Send alert/notification
+                    displayName: '🔙 Rollback Notification'

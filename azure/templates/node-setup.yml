@@ -1,0 +1,40 @@
+# ============================================================================
+# Template: Node.js Setup with Caching
+# ============================================================================
+# Purpose: Reusable template for Node.js setup and dependency caching
+# Usage: - template: templates/node-setup.yml
+# ============================================================================
+
+parameters:
+  - name: nodeVersion
+    type: string
+    default: '20.x'
+  - name: cacheKey
+    type: string
+    default: 'npm | "$(Agent.OS)" | package-lock.json'
+  - name: installCommand
+    type: string
+    default: 'npm ci --prefer-offline'
+
+steps:
+  # Install Node.js
+  - task: NodeTool@0
+    inputs:
+      versionSpec: ${{ parameters.nodeVersion }}
+    displayName: '⚙️ Install Node.js ${{ parameters.nodeVersion }}'
+  
+  # Cache npm packages
+  - task: Cache@2
+    inputs:
+      key: ${{ parameters.cacheKey }}
+      restoreKeys: |
+        npm | "$(Agent.OS)"
+        npm
+      path: $(Pipeline.Workspace)/.npm
+    displayName: '💾 Cache npm packages'
+  
+  # Install dependencies
+  - script: ${{ parameters.installCommand }}
+    displayName: '📦 Install Dependencies'
+    env:
+      npm_config_cache: $(Pipeline.Workspace)/.npm

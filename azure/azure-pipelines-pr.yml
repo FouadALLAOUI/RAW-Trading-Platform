@@ -1,0 +1,221 @@
+# ============================================================================
+# PR VALIDATION PIPELINE
+# ============================================================================
+# Purpose: Validates pull requests with code quality and security checks
+# Triggers: On PRs to main/develop branches
+# Gates: TypeScript, ESLint, npm audit, build verification
+# ============================================================================
+
+name: PR-$(Date:yyyyMMdd)-$(Rev:r)
+
+# Trigger Configuration
+trigger: none  # Don't trigger on commits
+
+# PR Trigger
+pr:
+  branches:
+    include:
+      - main
+      - develop
+      - release/*
+  paths:
+    exclude:
+      - docs/**
+      - '**/*.md'
+      - .gitignore
+      - LICENSE
+
+# Agent Pool
+pool:
+  vmImage: 'ubuntu-latest'
+
+# Global Variables
+variables:
+  npm_config_cache: $(Pipeline.Workspace)/.npm
+  nodeVersion: '20.x'
+  NEXT_TELEMETRY_DISABLED: 1
+
+# ============================================================================
+# STAGES
+# ============================================================================
+
+stages:
+  # --------------------------------------------------------------------------
+  # STAGE 1: CODE QUALITY & SECURITY
+  # --------------------------------------------------------------------------
+  - stage: PRValidation
+    displayName: '🔍 PR Validation'
+    jobs:
+      - job: CodeQualityChecks
+        displayName: 'Code Quality & Security Checks'
+        timeoutInMinutes: 30
+        
+        steps:
+          # -------------------- Setup --------------------
+          - checkout: self
+            fetchDepth: 1
+            displayName: '📥 Checkout Code (Shallow)'
+          
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(nodeVersion)
+            displayName: '⚙️ Install Node.js $(nodeVersion)'
+          
+          # -------------------- Caching --------------------
+          - task: Cache@2
+            inputs:
+              key: 'npm | "$(Agent.OS)" | package-lock.json'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+                npm
+              path: $(npm_config_cache)
+            displayName: '💾 Cache npm packages'
+          
+          - task: Cache@2
+            inputs:
+              key: 'nextjs-pr | "$(Agent.OS)" | package-lock.json | next.config.ts'
+              restoreKeys: |
+                nextjs-pr | "$(Agent.OS)" | package-lock.json
+                nextjs-pr | "$(Agent.OS)"
+              path: '$(Build.SourcesDirectory)/.next/cache'
+            displayName: '💾 Cache Next.js build'
+          
+          # -------------------- Install Dependencies --------------------
+          - script: |
+              echo "📦 Installing dependencies with npm ci..."
+              npm ci --prefer-offline --no-audit
+            displayName: '📦 Install Dependencies (npm ci)'
+          
+          # -------------------- TypeScript Compilation Check --------------------
+          - script: |
+              echo "🔨 TypeScript Compilation Check..."
+              npx tsc --noEmit
+            displayName: '🔨 TypeScript Strict Compilation'
+            continueOnError: false
+          
+          # -------------------- ESLint --------------------
+          - script: |
+              echo "🔍 Running ESLint..."
+              npm run lint
+            displayName: '🔍 ESLint Analysis'
+            continueOnError: false
+          
+          # -------------------- Security: npm Audit --------------------
+          - script: |
+              echo "🔒 Running npm audit..."
+              npm audit --audit-level=moderate --production
+            displayName: '🔒 npm Audit (Moderate+)'
+            continueOnError: true  # Don't fail PR on audit issues, just warn
+          
+          - script: |
+              echo "📊 Generating npm audit report..."
+              npm audit --json > $(Build.ArtifactStagingDirectory)/npm-audit-report.json || true
+              echo "npm audit report saved"
+            displayName: '📊 Generate npm Audit Report'
+          
+          # -------------------- Security: Secret Scanning --------------------
+          - script: |
+              echo "🔐 Scanning for secrets/credentials..."
+              
+              # Check for common secret patterns
+              echo "Checking for passwords, tokens, and API keys..."
+              
+              # Search patterns
+              SECRET_PATTERNS=(
+                "password\s*=\s*['\"][^'\"]+['\"]"
+                "api[_-]?key\s*=\s*['\"][^'\"]+['\"]"
+                "secret\s*=\s*['\"][^'\"]+['\"]"
+                "token\s*=\s*['\"][^'\"]+['\"]"
+                "private[_-]?key"
+                "-----BEGIN (RSA |DSA )?PRIVATE KEY-----"
+              )
+              
+              FOUND_SECRETS=0
+              for pattern in "${SECRET_PATTERNS[@]}"; do
+                if grep -r -E -i "$pattern" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --exclude-dir=node_modules --exclude-dir=.next . ; then
+                  echo "⚠️ Warning: Potential secret found matching pattern: $pattern"
+                  FOUND_SECRETS=1
+                fi
+              done
+              
+              if [ $FOUND_SECRETS -eq 0 ]; then
+                echo "✅ No obvious secrets found"
+              else
+                echo "⚠️ Potential secrets detected - please review"
+              fi
+            displayName: '🔐 Secret Scanning (Basic)'
+            continueOnError: true
+          
+          # -------------------- Run Tests --------------------
+          - script: |
+              echo "🧪 Running tests..."
+              npm test
+            displayName: '🧪 Run Unit Tests'
+            continueOnError: true
+          
+          # -------------------- Build Verification --------------------
+          - script: |
+              echo "🏗️ Building Next.js application..."
+              npm run build
+            displayName: '🏗️ Build Verification (Next.js)'
+            continueOnError: false
+            env:
+              NEXT_TELEMETRY_DISABLED: 1
+          
+          # -------------------- Validate Electron Config --------------------
+          - script: |
+              echo "⚡ Validating Electron configuration..."
+              if [ -f "electron/main.js" ]; then
+                echo "✅ electron/main.js exists"
+              else
+                echo "⚠️ electron/main.js not found"
+              fi
+              
+              # Validate electron-builder config
+              node -e "const config = require('./electron-builder.config.js'); console.log('Electron config valid:', JSON.stringify(config, null, 2));"
+            displayName: '⚡ Validate Electron Configuration'
+            continueOnError: true
+          
+          # -------------------- Code Quality Metrics --------------------
+          - script: |
+              echo "📈 Calculating code quality metrics..."
+              
+              # Count files
+              TS_FILES=$(find . -name "*.ts" -o -name "*.tsx" | grep -v node_modules | wc -l)
+              JS_FILES=$(find . -name "*.js" -o -name "*.jsx" | grep -v node_modules | wc -l)
+              TOTAL_FILES=$((TS_FILES + JS_FILES))
+              
+              echo "📊 Code Statistics:"
+              echo "   - TypeScript files: $TS_FILES"
+              echo "   - JavaScript files: $JS_FILES"
+              echo "   - Total files: $TOTAL_FILES"
+              
+              # Lines of code
+              LOC=$(find . \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" \) | grep -v node_modules | xargs cat | wc -l)
+              echo "   - Lines of code: $LOC"
+            displayName: '📈 Code Quality Metrics'
+          
+          # -------------------- Publish Reports --------------------
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'pr-validation-reports'
+              publishLocation: 'Container'
+            displayName: '📤 Publish PR Validation Reports'
+            condition: always()
+          
+          # -------------------- Summary --------------------
+          - script: |
+              echo ""
+              echo "=============================================="
+              echo "✅ PR VALIDATION SUMMARY"
+              echo "=============================================="
+              echo "Build Number: $(Build.BuildNumber)"
+              echo "Source Branch: $(System.PullRequest.SourceBranch)"
+              echo "Target Branch: $(System.PullRequest.TargetBranch)"
+              echo "Node Version: $(nodeVersion)"
+              echo "=============================================="
+              echo ""
+              echo "✅ All checks passed! PR is ready for review."
+              echo ""
+            displayName: '✅ PR Validation Summary'

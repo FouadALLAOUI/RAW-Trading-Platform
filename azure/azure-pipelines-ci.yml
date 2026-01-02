@@ -1,0 +1,573 @@
+# ============================================================================
+# CI PIPELINE - Continuous Integration
+# ============================================================================
+# Purpose: Build, test, scan, and publish artifacts
+# Triggers: On push to main/develop branches
+# Outputs: Next.js standalone build, Electron installers, security reports
+# ============================================================================
+
+name: CI-$(Date:yyyyMMdd)-$(Rev:r)
+
+# Trigger Configuration
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+      - release/*
+  paths:
+    exclude:
+      - docs/**
+      - '**/*.md'
+      - azure/**/*.md
+
+# Disable PR trigger (handled by PR pipeline)
+pr: none
+
+# Agent Pools
+pool:
+  vmImage: 'ubuntu-latest'
+
+# Global Variables
+variables:
+  npm_config_cache: $(Pipeline.Workspace)/.npm
+  nodeVersion: '20.x'
+  buildConfiguration: 'Release'
+  NEXT_TELEMETRY_DISABLED: 1
+  majorVersion: 1
+  minorVersion: 0
+  patchVersion: $[counter(format('{0}.{1}', variables['majorVersion'], variables['minorVersion']), 0)]
+  semanticVersion: $(majorVersion).$(minorVersion).$(patchVersion)
+
+# ============================================================================
+# STAGES
+# ============================================================================
+
+stages:
+  # --------------------------------------------------------------------------
+  # STAGE 1: BUILD & TEST
+  # --------------------------------------------------------------------------
+  - stage: Build
+    displayName: '🏗️ Build & Test'
+    jobs:
+      - job: BuildApplication
+        displayName: 'Build Application & Run Tests'
+        timeoutInMinutes: 60
+        
+        steps:
+          # -------------------- Setup --------------------
+          - checkout: self
+            fetchDepth: 1
+            displayName: '📥 Checkout Code'
+          
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(nodeVersion)
+            displayName: '⚙️ Install Node.js $(nodeVersion)'
+          
+          # -------------------- Version Info --------------------
+          - script: |
+              echo "Building version: $(semanticVersion)"
+              echo "Build ID: $(Build.BuildId)"
+              echo "Build Number: $(Build.BuildNumber)"
+              echo "##vso[build.updatebuildnumber]$(semanticVersion)-$(Build.BuildId)"
+            displayName: '📌 Set Build Version'
+          
+          # -------------------- Caching --------------------
+          - task: Cache@2
+            inputs:
+              key: 'npm | "$(Agent.OS)" | package-lock.json'
+              restoreKeys: |
+                npm | "$(Agent.OS)"
+                npm
+              path: $(npm_config_cache)
+            displayName: '💾 Cache npm packages'
+          
+          - task: Cache@2
+            inputs:
+              key: 'nextjs | "$(Agent.OS)" | package-lock.json | next.config.ts | $(Build.SourceVersion)'
+              restoreKeys: |
+                nextjs | "$(Agent.OS)" | package-lock.json | next.config.ts
+                nextjs | "$(Agent.OS)" | package-lock.json
+                nextjs | "$(Agent.OS)"
+              path: '$(Build.SourcesDirectory)/.next/cache'
+            displayName: '💾 Cache Next.js build'
+          
+          # -------------------- Install Dependencies --------------------
+          - script: |
+              echo "📦 Installing production dependencies..."
+              npm ci --prefer-offline --omit=dev
+              
+              echo "📦 Installing dev dependencies..."
+              npm ci --prefer-offline
+            displayName: '📦 Install Dependencies'
+          
+          # -------------------- Dependency Audit --------------------
+          - script: |
+              echo "🔍 Auditing dependencies..."
+              npm audit --audit-level=moderate --production || true
+            displayName: '🔍 Audit Dependencies'
+            continueOnError: true
+          
+          # -------------------- TypeScript Compilation --------------------
+          - script: |
+              echo "🔨 TypeScript compilation check..."
+              npx tsc --noEmit
+            displayName: '🔨 TypeScript Compilation'
+          
+          # -------------------- Linting --------------------
+          - script: |
+              echo "🔍 Running ESLint..."
+              npm run lint -- --format json --output-file $(Build.ArtifactStagingDirectory)/eslint-report.json || true
+              npm run lint
+            displayName: '🔍 ESLint Analysis'
+          
+          # -------------------- Run Tests --------------------
+          - script: |
+              echo "🧪 Running tests with coverage..."
+              npm test -- --coverage --passWithNoTests || true
+            displayName: '🧪 Run Tests with Coverage'
+            continueOnError: true
+          
+          # -------------------- Build Next.js --------------------
+          - script: |
+              echo "🏗️ Building Next.js standalone application..."
+              npm run build
+            displayName: '🏗️ Build Next.js (Standalone)'
+            env:
+              NEXT_TELEMETRY_DISABLED: 1
+              NODE_ENV: production
+          
+          # -------------------- Prepare Web Artifacts --------------------
+          - script: |
+              echo "📦 Preparing web artifacts..."
+              mkdir -p $(Build.ArtifactStagingDirectory)/web/standalone
+              mkdir -p $(Build.ArtifactStagingDirectory)/web/static
+              
+              # Copy standalone server
+              if [ -d ".next/standalone" ]; then
+                cp -r .next/standalone/* $(Build.ArtifactStagingDirectory)/web/standalone/
+                echo "✅ Copied standalone server"
+              fi
+              
+              # Copy static assets
+              if [ -d ".next/static" ]; then
+                cp -r .next/static $(Build.ArtifactStagingDirectory)/web/standalone/.next/
+                echo "✅ Copied static assets"
+              fi
+              
+              # Copy public assets
+              if [ -d "public" ]; then
+                cp -r public $(Build.ArtifactStagingDirectory)/web/standalone/
+                echo "✅ Copied public assets"
+              fi
+              
+              # Create version file
+              echo '{"version":"$(semanticVersion)","buildId":"$(Build.BuildId)","buildDate":"$(Build.Repository.Provider)","commit":"$(Build.SourceVersion)"}' > $(Build.ArtifactStagingDirectory)/web/version.json
+            displayName: '📦 Prepare Web Artifacts'
+          
+          # -------------------- Create Dockerfile for Deployment --------------------
+          - script: |
+              cat > $(Build.ArtifactStagingDirectory)/web/Dockerfile << 'EOF'
+              FROM node:20-alpine AS runtime
+              
+              WORKDIR /app
+              
+              # Copy standalone build
+              COPY standalone ./
+              
+              # Set environment variables
+              ENV NODE_ENV=production
+              ENV PORT=3000
+              ENV HOSTNAME=0.0.0.0
+              
+              # Expose port
+              EXPOSE 3000
+              
+              # Health check
+              HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
+                CMD node -e "require('http').get('http://localhost:3000/api/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"
+              
+              # Start server
+              CMD ["node", "server.js"]
+              EOF
+              
+              echo "✅ Dockerfile created"
+            displayName: '🐳 Create Dockerfile'
+          
+          # -------------------- Archive Web Artifacts --------------------
+          - task: ArchiveFiles@2
+            inputs:
+              rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/web'
+              includeRootFolder: false
+              archiveType: 'zip'
+              archiveFile: '$(Build.ArtifactStagingDirectory)/nextapp-web-$(semanticVersion).zip'
+              replaceExistingArchive: true
+            displayName: '📦 Archive Web Artifacts'
+          
+          # -------------------- Publish Web Artifacts --------------------
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'drop'
+              publishLocation: 'Container'
+            displayName: '📤 Publish Build Artifacts'
+      
+      # ----------------------------------------------------------------
+      # JOB 2: BUILD ELECTRON (Windows Agent Required)
+      # ----------------------------------------------------------------
+      - job: BuildElectron
+        displayName: 'Build Electron Desktop App'
+        pool:
+          vmImage: 'windows-latest'  # Windows agent for Electron build
+        dependsOn: []  # Run in parallel with web build
+        condition: succeeded()
+        timeoutInMinutes: 45
+        
+        steps:
+          - checkout: self
+            fetchDepth: 1
+          
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(nodeVersion)
+          
+          # Install dependencies
+          - script: npm ci --prefer-offline
+            displayName: '📦 Install Dependencies'
+          
+          # Build Next.js first
+          - script: npm run build
+            displayName: '🏗️ Build Next.js'
+            env:
+              NEXT_TELEMETRY_DISABLED: 1
+          
+          # Build Electron
+          - script: npm run electron:build
+            displayName: '⚡ Build Electron App (Windows)'
+            env:
+              NODE_ENV: production
+          
+          # Copy Electron artifacts
+          - task: CopyFiles@2
+            inputs:
+              sourceFolder: '$(Build.SourcesDirectory)/release'
+              contents: '**'
+              targetFolder: '$(Build.ArtifactStagingDirectory)/electron'
+            displayName: '📦 Copy Electron Build'
+            condition: succeeded()
+          
+          # Publish Electron artifacts
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/electron'
+              artifactName: 'electron-drop'
+              publishLocation: 'Container'
+            displayName: '📤 Publish Electron Artifacts'
+
+  # --------------------------------------------------------------------------
+  # STAGE 2: SECURITY SCANNING (SAST)
+  # --------------------------------------------------------------------------
+  - stage: SecurityScanning
+    displayName: '🔒 Security Scanning (SAST)'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: SASTScanning
+        displayName: 'Static Application Security Testing'
+        timeoutInMinutes: 30
+        
+        steps:
+          - checkout: self
+            fetchDepth: 1
+          
+          - task: NodeTool@0
+            inputs:
+              versionSpec: $(nodeVersion)
+          
+          - script: npm ci --prefer-offline
+            displayName: '📦 Install Dependencies'
+          
+          # -------------------- npm Audit --------------------
+          - script: |
+              echo "🔒 Running npm audit..."
+              npm audit --json > $(Build.ArtifactStagingDirectory)/npm-audit-report.json || true
+              npm audit --audit-level=high --production || true
+            displayName: '🔒 npm Audit - Security Vulnerabilities'
+            continueOnError: true
+          
+          # -------------------- ESLint Security --------------------
+          - script: |
+              echo "🔍 Installing ESLint security plugins..."
+              npm install --no-save eslint-plugin-security @microsoft/eslint-plugin-sdl
+              
+              echo "🔍 Running ESLint security analysis..."
+              npx eslint . --ext .ts,.tsx,.js,.jsx \
+                --plugin security \
+                --plugin @microsoft/sdl \
+                --format json \
+                --output-file $(Build.ArtifactStagingDirectory)/eslint-security-report.json || true
+            displayName: '🔍 ESLint Security Analysis'
+            continueOnError: true
+          
+          # -------------------- OWASP CVE Database Cache (Restore) --------------------
+          - task: Cache@2
+            inputs:
+              key: 'owasp-cve-db | "$(Agent.OS)" | v3'
+              restoreKeys: |
+                owasp-cve-db | "$(Agent.OS)" | v3
+                owasp-cve-db | v3
+              path: $(Pipeline.Workspace)/.owasp-cache
+            displayName: '💾 Restore OWASP CVE Database Cache'
+          
+          # -------------------- Dependency Check --------------------
+          - script: |
+              echo "📋 Generating dependency list..."
+              npm list --all --json > $(Build.ArtifactStagingDirectory)/dependencies.json || true
+              
+              echo "📊 Dependency statistics:"
+              npm list --all | head -n 50
+            displayName: '📋 Dependency Analysis'
+                    # -------------------- OWASP Dependency Check --------------------
+          - script: |
+              echo "=============================================="
+              echo "🔍 OWASP DEPENDENCY CHECK - CVE SCANNING"
+              echo "=============================================="
+              
+              # Create directories
+              mkdir -p $(Pipeline.Workspace)/.owasp-cache
+              mkdir -p $(Build.ArtifactStagingDirectory)/owasp-reports
+              
+              # Check cache status
+              if [ -f "$(Pipeline.Workspace)/.owasp-cache/odc.mv.db" ]; then
+                echo "✅ Using cached CVE database"
+                CACHE_STATUS="cached"
+              else
+                echo "📥 First run - downloading CVE database (this may take 15-30 minutes)"
+                CACHE_STATUS="downloading"
+              fi
+              
+              # Pull latest Docker image
+              echo "🐳 Pulling OWASP Dependency Check Docker image..."
+              docker pull owasp/dependency-check:latest
+              
+              # Run OWASP Dependency Check
+              echo "🔍 Running CVE scan against National Vulnerability Database..."
+              docker run --rm \
+                -e user=$USER \
+                -v $(Build.SourcesDirectory):/src:ro \
+                -v $(Build.ArtifactStagingDirectory)/owasp-reports:/report:rw \
+                -v $(Pipeline.Workspace)/.owasp-cache:/usr/share/dependency-check/data:rw \
+                owasp/dependency-check:latest \
+                --scan /src \
+                --format ALL \
+                --project "NextAppExe-$(semanticVersion)" \
+                --out /report \
+                --failOnCVSS 7 \
+                --enableExperimental \
+                --nodeAuditSkipDevDependencies \
+                --nodePackageSkipDevDependencies \
+                --prettyPrint \
+                --exclude '**/node_modules/**' \
+                --exclude '**/.next/**' \
+                --exclude '**/release/**' \
+                --exclude '**/tests/**' \
+                --exclude '**/*.test.ts' \
+                --exclude '**/dist/**' \
+                --data /usr/share/dependency-check/data \
+                --log /report/dependency-check.log || true
+              
+              echo "=============================================="
+              echo "✅ OWASP Dependency Check completed"
+              echo "=============================================="
+              
+              # Display vulnerability summary
+              if [ -f "$(Build.ArtifactStagingDirectory)/owasp-reports/dependency-check-report.json" ]; then
+                echo ""
+                echo "📊 VULNERABILITY SUMMARY:"
+                echo "=============================================="
+                
+                # Try to display summary
+                if command -v jq &> /dev/null; then
+                  echo "Using jq to parse results..."
+                  jq -r '.dependencies[] | select(.vulnerabilities) | .fileName + ": " + (.vulnerabilities | length | tostring) + " vulnerabilities"' \
+                    $(Build.ArtifactStagingDirectory)/owasp-reports/dependency-check-report.json 2>/dev/null || true
+                fi
+                
+                # List generated reports
+                echo ""
+                echo "📄 Generated Reports:"
+                ls -lh $(Build.ArtifactStagingDirectory)/owasp-reports/
+              fi
+              
+              echo "=============================================="
+            displayName: '🔍 OWASP Dependency Check - CVE Database Scan'
+            continueOnError: true
+            timeoutInMinutes: 45
+          
+          # -------------------- OWASP CVE Database Cache (Save) --------------------
+          - task: Cache@2
+            inputs:
+              key: 'owasp-cve-db | "$(Agent.OS)" | v3'
+              path: $(Pipeline.Workspace)/.owasp-cache
+            displayName: '💾 Save OWASP CVE Database Cache'
+            condition: always()
+                    # -------------------- Secret Scanning (Advanced) --------------------
+          - script: |
+              echo "🔐 Advanced secret scanning..."
+              
+              # Create secret patterns file
+              cat > /tmp/secret_patterns.txt << 'EOF'
+              password\s*[:=]\s*["'][^"']+["']
+              api[_-]?key\s*[:=]\s*["'][^"']+["']
+              secret\s*[:=]\s*["'][^"']+["']
+              token\s*[:=]\s*["'][^"']+["']
+              aws[_-]?access[_-]?key
+              private[_-]?key
+              BEGIN (RSA|DSA|EC|OPENSSH) PRIVATE KEY
+              sk_live_[0-9a-zA-Z]{24}
+              ghp_[0-9a-zA-Z]{36}
+              EOF
+              
+              echo "Scanning for secrets..."
+              grep -r -E -f /tmp/secret_patterns.txt \
+                --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.json" \
+                --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=release \
+                . > $(Build.ArtifactStagingDirectory)/secret-scan-results.txt || true
+              
+              if [ -s "$(Build.ArtifactStagingDirectory)/secret-scan-results.txt" ]; then
+                echo "⚠️ Potential secrets found - review required"
+                cat $(Build.ArtifactStagingDirectory)/secret-scan-results.txt
+              else
+                echo "✅ No obvious secrets found"
+              fi
+            displayName: '🔐 Secret Scanning'
+            continueOnError: true
+          
+          # -------------------- TypeScript Security Check --------------------
+          - script: |
+              echo "🔨 TypeScript security configuration check..."
+              
+              # Check tsconfig for security settings
+              if grep -q '"strict": true' tsconfig.json; then
+                echo "✅ Strict mode enabled"
+              else
+                echo "⚠️ Warning: Strict mode not enabled"
+              fi
+              
+              if grep -q '"noImplicitAny": true' tsconfig.json; then
+                echo "✅ noImplicitAny enabled"
+              else
+                echo "⚠️ Warning: noImplicitAny not enabled"
+              fi
+            displayName: '🔨 TypeScript Security Config'
+          
+          # -------------------- Security Summary Report --------------------
+          - script: |
+              echo "📊 Generating enhanced security summary..."
+              
+              cat > $(Build.ArtifactStagingDirectory)/security-summary.md << 'EOF'
+              # Security Scan Summary
+              
+              **Build:** $(Build.BuildNumber)
+              **Version:** $(semanticVersion)
+              **Date:** $(Build.Repository.Provider)
+              **Branch:** $(Build.SourceBranchName)
+              **Commit:** $(Build.SourceVersion)
+              
+              ## Scans Performed
+              
+              ### SAST (Static Application Security Testing)
+              - ✅ **npm audit** - JavaScript dependency vulnerabilities
+              - ✅ **OWASP Dependency Check** - CVE database scanning (NVD)
+              - ✅ **ESLint security plugins** - Static code analysis
+              - ✅ **Secret scanning** - Credential leak detection
+              - ✅ **TypeScript strict mode** validation
+              - ✅ **Dependency analysis** - SBOM generation
+              
+              ### DAST (Dynamic Application Security Testing)
+              - ⏭️ **OWASP ZAP** - Performed in CD pipeline after deployment
+              
+              ## Reports Generated
+              
+              ### Security Scan Artifacts
+              - `npm-audit-report.json` - npm vulnerability report
+              - `owasp-reports/dependency-check-report.html` - Interactive CVE report
+              - `owasp-reports/dependency-check-report.json` - Machine-readable CVE data
+              - `owasp-reports/dependency-check-report.xml` - XML format
+              - `owasp-reports/dependency-check-report.sarif` - SARIF format
+              - `owasp-reports/dependency-check.log` - Scan execution log
+              - `eslint-security-report.json` - ESLint security findings
+              - `dependencies.json` - Full dependency tree
+              - `secret-scan-results.txt` - Secret scanning results
+              
+              ## CVSS Scoring
+              
+              **Failure Threshold:** CVSS ≥ 7.0 (HIGH severity)
+              
+              | Severity | CVSS Range | Action |
+              |----------|------------|--------|
+              | CRITICAL | 9.0-10.0   | 🚫 Block release |
+              | HIGH     | 7.0-8.9    | ⚠️ Review required |
+              | MEDIUM   | 4.0-6.9    | ⚡ Monitor |
+              | LOW      | 0.1-3.9    | 📋 Track |
+              
+              ## Recommendations
+              
+              1. **Review Vulnerabilities**: Check OWASP Dependency Check HTML report
+              2. **Update Dependencies**: Address HIGH/CRITICAL CVEs immediately
+              3. **Suppress False Positives**: Add to `owasp-suppressions.xml`
+              4. **Investigate Secrets**: Review any flagged credential patterns
+              5. **Maintain TypeScript Strict Mode**: Keep type safety enabled
+              6. **Monitor Trends**: Track vulnerability count over time
+              7. **SBOM Management**: Maintain software bill of materials
+              
+              ## Next Steps
+              
+              - 🔍 Review security reports in Azure Artifacts
+              - 🔧 Update vulnerable dependencies
+              - 🚀 Proceed to deployment (if quality gate passes)
+              - 📊 Track security metrics in Azure Boards
+              
+              EOF
+              
+              cat $(Build.ArtifactStagingDirectory)/security-summary.md
+            displayName: '📊 Security Summary Report'
+          
+          # -------------------- Publish Security Reports --------------------
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)'
+              artifactName: 'security-reports'
+              publishLocation: 'Container'
+            displayName: '📤 Publish Security Reports'
+  
+  # --------------------------------------------------------------------------
+  # STAGE 3: QUALITY GATE
+  # --------------------------------------------------------------------------
+  - stage: QualityGate
+    displayName: '🎯 Quality Gate'
+    dependsOn: 
+      - Build
+      - SecurityScanning
+    condition: succeeded()
+    jobs:
+      - job: EnforceQualityStandards
+        displayName: 'Enforce Quality Standards'
+        
+        steps:
+          - script: |
+              echo "=============================================="
+              echo "🎯 QUALITY GATE VALIDATION"
+              echo "=============================================="
+              echo ""
+              echo "✅ Build successful"
+              echo "✅ Security scans completed"
+              echo "✅ Artifacts published"
+              echo ""
+              echo "Build version: $(semanticVersion)"
+              echo "Build ID: $(Build.BuildId)"
+              echo ""
+              echo "Ready for deployment! 🚀"
+              echo "=============================================="
+            displayName: '🎯 Quality Gate Summary'

@@ -1,0 +1,178 @@
+# ============================================================================
+# Template: Security Scanning (SAST)
+# ============================================================================
+# Purpose: Reusable template for SAST security scanning
+# Usage: - template: templates/security-scan.yml
+# ============================================================================
+
+parameters:
+  - name: runNpmAudit
+    type: boolean
+    default: true
+  - name: runESLintSecurity
+    type: boolean
+    default: true
+  - name: runSecretScan
+    type: boolean
+    default: true
+  - name: runOwaspDependencyCheck
+    type: boolean
+    default: false
+  - name: auditLevel
+    type: string
+    default: 'moderate'  # low, moderate, high, critical
+  - name: owaspCvssThreshold
+    type: number
+    default: 7
+  - name: owaspSuppressionFile
+    type: string
+    default: ''
+
+steps:
+  # npm Audit
+  - ${{ if eq(parameters.runNpmAudit, true) }}:
+    - script: |
+        echo "🔒 Running npm audit..."
+        npm audit --json > $(Build.ArtifactStagingDirectory)/npm-audit-report.json || true
+        npm audit --audit-level=${{ parameters.auditLevel }} --production || true
+      displayName: '🔒 npm Audit - Vulnerability Scan'
+      continueOnError: true
+  
+  # ESLint Security Plugins
+  - ${{ if eq(parameters.runESLintSecurity, true) }}:
+    - script: |
+        echo "🔍 Installing ESLint security plugins..."
+        npm install --no-save eslint-plugin-security @microsoft/eslint-plugin-sdl
+        
+        echo "🔍 Running ESLint security analysis..."
+        npx eslint . --ext .ts,.tsx,.js,.jsx \
+          --plugin security \
+          --plugin @microsoft/sdl \
+          --format json \
+          --output-file $(Build.ArtifactStagingDirectory)/eslint-security-report.json || true
+      displayName: '🔍 ESLint Security Analysis'
+      continueOnError: true
+  
+  # Secret Scanning
+  - ${{ if eq(parameters.runSecretScan, true) }}:
+    - script: |
+        echo "🔐 Running secret scanning..."
+        
+        # Secret patterns
+        cat > /tmp/secret_patterns.txt << 'EOF'
+        password\s*[:=]\s*["'][^"']+["']
+        api[_-]?key\s*[:=]\s*["'][^"']+["']
+        secret\s*[:=]\s*["'][^"']+["']
+        token\s*[:=]\s*["'][^"']+["']
+        aws[_-]?access[_-]?key
+        private[_-]?key
+        BEGIN (RSA|DSA|EC|OPENSSH) PRIVATE KEY
+        sk_live_[0-9a-zA-Z]{24}
+        ghp_[0-9a-zA-Z]{36}
+        EOF
+        
+        # Scan for secrets
+        grep -r -E -f /tmp/secret_patterns.txt \
+          --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.json" \
+          --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=release \
+          . > $(Build.ArtifactStagingDirectory)/secret-scan-results.txt || true
+        
+        if [ -s "$(Build.ArtifactStagingDirectory)/secret-scan-results.txt" ]; then
+          echo "⚠️ Potential secrets found - review required"
+        else
+          echo "✅ No obvious secrets found"
+        fi
+      displayName: '🔐 Secret Scanning'
+      continueOnError: true
+  
+  # OWASP Dependency Check
+  - ${{ if eq(parameters.runOwaspDependencyCheck, true) }}:
+    # Restore CVE database cache
+    - task: Cache@2
+      inputs:
+        key: 'owasp-cve-db | "$(Agent.OS)" | v3'
+        restoreKeys: |
+          owasp-cve-db | "$(Agent.OS)" | v3
+          owasp-cve-db | v3
+        path: $(Pipeline.Workspace)/.owasp-cache
+      displayName: '💾 Restore OWASP CVE Database'
+    
+    # Run OWASP Dependency Check
+    - script: |
+        echo "=============================================="
+        echo "🔍 OWASP DEPENDENCY CHECK - CVE SCANNING"
+        echo "=============================================="
+        
+        # Create directories
+        mkdir -p $(Pipeline.Workspace)/.owasp-cache
+        mkdir -p $(Build.ArtifactStagingDirectory)/owasp-reports
+        
+        # Check cache
+        if [ -f "$(Pipeline.Workspace)/.owasp-cache/odc.mv.db" ]; then
+          echo "✅ Using cached CVE database"
+        else
+          echo "📥 First run - downloading CVE database (15-30 minutes)"
+        fi
+        
+        # Pull Docker image
+        docker pull owasp/dependency-check:latest
+        
+        # Build suppression argument
+        SUPPRESSION_ARG=""
+        if [ -n "${{ parameters.owaspSuppressionFile }}" ] && [ -f "${{ parameters.owaspSuppressionFile }}" ]; then
+          SUPPRESSION_ARG="--suppression /src/${{ parameters.owaspSuppressionFile }}"
+          echo "📋 Using suppression file: ${{ parameters.owaspSuppressionFile }}"
+        fi
+        
+        # Run scan
+        echo "🔍 Running CVE scan (CVSS threshold: ${{ parameters.owaspCvssThreshold }})..."
+        docker run --rm \
+          -e user=$USER \
+          -v $(Build.SourcesDirectory):/src:ro \
+          -v $(Build.ArtifactStagingDirectory)/owasp-reports:/report:rw \
+          -v $(Pipeline.Workspace)/.owasp-cache:/usr/share/dependency-check/data:rw \
+          owasp/dependency-check:latest \
+          --scan /src \
+          --format ALL \
+          --project "$(Build.Repository.Name)-$(Build.BuildNumber)" \
+          --out /report \
+          --failOnCVSS ${{ parameters.owaspCvssThreshold }} \
+          --enableExperimental \
+          --nodeAuditSkipDevDependencies \
+          --nodePackageSkipDevDependencies \
+          --prettyPrint \
+          --exclude '**/node_modules/**' \
+          --exclude '**/.next/**' \
+          --exclude '**/release/**' \
+          --exclude '**/dist/**' \
+          --exclude '**/tests/**' \
+          --data /usr/share/dependency-check/data \
+          --log /report/dependency-check.log \
+          $SUPPRESSION_ARG || true
+        
+        echo "✅ OWASP Dependency Check completed"
+        
+        # Display summary
+        if [ -f "$(Build.ArtifactStagingDirectory)/owasp-reports/dependency-check-report.json" ]; then
+          echo "📊 Generated reports:"
+          ls -lh $(Build.ArtifactStagingDirectory)/owasp-reports/
+        fi
+      displayName: '🔍 OWASP Dependency Check - CVE Scan'
+      continueOnError: true
+      timeoutInMinutes: 45
+    
+    # Save CVE database cache
+    - task: Cache@2
+      inputs:
+        key: 'owasp-cve-db | "$(Agent.OS)" | v3'
+        path: $(Pipeline.Workspace)/.owasp-cache
+      displayName: '💾 Save OWASP CVE Database'
+      condition: always()
+  
+  # Publish Security Reports
+  - task: PublishBuildArtifacts@1
+    inputs:
+      pathToPublish: '$(Build.ArtifactStagingDirectory)'
+      artifactName: 'security-scan-results'
+      publishLocation: 'Container'
+    displayName: '📤 Publish Security Scan Results'

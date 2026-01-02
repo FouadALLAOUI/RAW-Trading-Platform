@@ -18,6 +18,9 @@ parameters:
   - name: runOwaspDependencyCheck
     type: boolean
     default: false
+  - name: runTrivyScan
+    type: boolean
+    default: false
   - name: auditLevel
     type: string
     default: 'moderate'  # low, moderate, high, critical
@@ -25,6 +28,12 @@ parameters:
     type: number
     default: 7
   - name: owaspSuppressionFile
+    type: string
+    default: ''
+  - name: trivySeverity
+    type: string
+    default: 'HIGH,CRITICAL'
+  - name: dockerImageName
     type: string
     default: ''
 
@@ -167,6 +176,112 @@ steps:
         key: 'owasp-cve-db | "$(Agent.OS)" | v3'
         path: $(Pipeline.Workspace)/.owasp-cache
       displayName: '💾 Save OWASP CVE Database'
+      condition: always()
+  
+  # Trivy Container Scan
+  - ${{ if eq(parameters.runTrivyScan, true) }}:
+    # Restore Trivy database cache
+    - task: Cache@2
+      inputs:
+        key: 'trivy-db | "$(Agent.OS)" | v3'
+        restoreKeys: |
+          trivy-db | "$(Agent.OS)" | v3
+          trivy-db | v3
+        path: $(Pipeline.Workspace)/.trivy-cache
+      displayName: '💾 Restore Trivy Vulnerability Database'
+    
+    # Run Trivy scan
+    - script: |
+        echo "=============================================="
+        echo "🔍 TRIVY CONTAINER IMAGE SCANNING"
+        echo "=============================================="
+        
+        # Validate image name
+        if [ -z "${{ parameters.dockerImageName }}" ]; then
+          echo "❌ Error: Docker image name not provided"
+          exit 1
+        fi
+        
+        # Create directories
+        mkdir -p $(Pipeline.Workspace)/.trivy-cache
+        mkdir -p $(Build.ArtifactStagingDirectory)/trivy-reports
+        
+        # Check cache
+        if [ -d "$(Pipeline.Workspace)/.trivy-cache/db" ]; then
+          echo "✅ Using cached vulnerability database"
+        else
+          echo "📥 First run - downloading vulnerability database (5-10 minutes)"
+        fi
+        
+        # Pull Trivy Docker image
+        docker pull aquasec/trivy:latest
+        
+        # Run scan - JSON format
+        echo "🔍 Scanning image: ${{ parameters.dockerImageName }}"
+        docker run --rm \
+          -v /var/run/docker.sock:/var/run/docker.sock \
+          -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+          -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+          aquasec/trivy:latest image \
+          --format json \
+          --output /reports/trivy-report.json \
+          --severity ${{ parameters.trivySeverity }} \
+          --vuln-type os,library \
+          --no-progress \
+          --timeout 15m \
+          --ignore-unfixed \
+          ${{ parameters.dockerImageName }}
+        
+        # Run scan - SARIF format
+        docker run --rm \
+          -v /var/run/docker.sock:/var/run/docker.sock \
+          -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+          -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+          aquasec/trivy:latest image \
+          --format sarif \
+          --output /reports/trivy-report.sarif \
+          --severity ${{ parameters.trivySeverity }} \
+          --vuln-type os,library \
+          --no-progress \
+          --timeout 15m \
+          ${{ parameters.dockerImageName }} || true
+        
+        # Run scan - Table format
+        docker run --rm \
+          -v /var/run/docker.sock:/var/run/docker.sock \
+          -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+          -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+          aquasec/trivy:latest image \
+          --format table \
+          --output /reports/trivy-report.txt \
+          --severity ${{ parameters.trivySeverity }} \
+          --vuln-type os,library \
+          --no-progress \
+          --timeout 15m \
+          ${{ parameters.dockerImageName }} || true
+        
+        echo "✅ Trivy scan completed"
+        
+        # Display summary
+        if [ -f "$(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.json" ]; then
+          echo "📊 Generated reports:"
+          ls -lh $(Build.ArtifactStagingDirectory)/trivy-reports/
+          
+          # Show table if available
+          if [ -f "$(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.txt" ]; then
+            cat $(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.txt
+          fi
+        fi
+      displayName: '🔍 Trivy Container Scan'
+      continueOnError: true
+      timeoutInMinutes: 20
+    
+    # Save Trivy database cache
+    - task: Cache@2
+      inputs:
+        key: 'trivy-db | "$(Agent.OS)" | v3'
+        path: $(Pipeline.Workspace)/.trivy-cache
+      displayName: '💾 Save Trivy Vulnerability Database'
       condition: always()
   
   # Publish Security Reports

@@ -265,6 +265,214 @@ stages:
               publishLocation: 'Container'
             displayName: '📤 Publish Electron Artifacts'
 
+      # ----------------------------------------------------------------
+      # JOB 3: BUILD & SCAN DOCKER IMAGE (Trivy)
+      # ----------------------------------------------------------------
+      - job: BuildAndScanDockerImage
+        displayName: 'Build & Scan Docker Image (Trivy)'
+        dependsOn: BuildApplication
+        condition: succeeded()
+        timeoutInMinutes: 30
+        
+        steps:
+          - checkout: self
+            fetchDepth: 1
+          
+          # Download web artifacts
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'drop'
+              downloadPath: '$(System.ArtifactsDirectory)'
+            displayName: '📥 Download Web Artifacts'
+          
+          # Extract web artifacts
+          - task: ExtractFiles@1
+            inputs:
+              archiveFilePatterns: '$(System.ArtifactsDirectory)/drop/nextapp-web-*.zip'
+              destinationFolder: '$(Build.SourcesDirectory)/docker-build'
+              cleanDestinationFolder: true
+            displayName: '📦 Extract Web Artifacts'
+          
+          # -------------------- Trivy Cache (Restore) --------------------
+          - task: Cache@2
+            inputs:
+              key: 'trivy-db | "$(Agent.OS)" | v3'
+              restoreKeys: |
+                trivy-db | "$(Agent.OS)" | v3
+                trivy-db | v3
+              path: $(Pipeline.Workspace)/.trivy-cache
+            displayName: '💾 Restore Trivy Vulnerability Database'
+          
+          # -------------------- Build Docker Image --------------------
+          - script: |
+              echo "=============================================="
+              echo "🐳 BUILDING DOCKER IMAGE"
+              echo "=============================================="
+              
+              cd $(Build.SourcesDirectory)/docker-build
+              
+              # Build Docker image
+              docker build -t nextapp:$(semanticVersion) -t nextapp:latest -f Dockerfile .
+              
+              echo "✅ Docker image built: nextapp:$(semanticVersion)"
+              
+              # Display image details
+              docker images nextapp:$(semanticVersion)
+              docker history nextapp:$(semanticVersion)
+            displayName: '🐳 Build Docker Image'
+          
+          # -------------------- Trivy Image Scan --------------------
+          - script: |
+              echo "=============================================="
+              echo "🔍 TRIVY CONTAINER IMAGE SCANNING"
+              echo "=============================================="
+              
+              # Create directories
+              mkdir -p $(Pipeline.Workspace)/.trivy-cache
+              mkdir -p $(Build.ArtifactStagingDirectory)/trivy-reports
+              
+              # Check if Trivy is installed, if not pull Docker image
+              if ! command -v trivy &> /dev/null; then
+                echo "🐳 Using Trivy Docker image..."
+                
+                # Pull Trivy Docker image
+                docker pull aquasec/trivy:latest
+                
+                # Check cache status
+                if [ -d "$(Pipeline.Workspace)/.trivy-cache/db" ]; then
+                  echo "✅ Using cached vulnerability database"
+                else
+                  echo "📥 First run - downloading vulnerability database (this may take 5-10 minutes)"
+                fi
+                
+                # Scan Docker image with Trivy (via Docker)
+                echo "🔍 Scanning image: nextapp:$(semanticVersion)"
+                
+                # Run Trivy scan - JSON format
+                docker run --rm \
+                  -v /var/run/docker.sock:/var/run/docker.sock \
+                  -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+                  -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+                  aquasec/trivy:latest image \
+                  --format json \
+                  --output /reports/trivy-report.json \
+                  --severity HIGH,CRITICAL \
+                  --vuln-type os,library \
+                  --no-progress \
+                  --timeout 15m \
+                  --ignore-unfixed \
+                  nextapp:$(semanticVersion)
+                
+                # Run Trivy scan - SARIF format (GitHub Security)
+                docker run --rm \
+                  -v /var/run/docker.sock:/var/run/docker.sock \
+                  -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+                  -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+                  aquasec/trivy:latest image \
+                  --format sarif \
+                  --output /reports/trivy-report.sarif \
+                  --severity HIGH,CRITICAL \
+                  --vuln-type os,library \
+                  --no-progress \
+                  --timeout 15m \
+                  nextapp:$(semanticVersion) || true
+                
+                # Run Trivy scan - Table format (human-readable)
+                docker run --rm \
+                  -v /var/run/docker.sock:/var/run/docker.sock \
+                  -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+                  -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+                  aquasec/trivy:latest image \
+                  --format table \
+                  --output /reports/trivy-report.txt \
+                  --severity HIGH,CRITICAL \
+                  --vuln-type os,library \
+                  --no-progress \
+                  --timeout 15m \
+                  nextapp:$(semanticVersion) || true
+                
+                # Run full scan with all severities for reference
+                docker run --rm \
+                  -v /var/run/docker.sock:/var/run/docker.sock \
+                  -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+                  -v $(Build.ArtifactStagingDirectory)/trivy-reports:/reports \
+                  aquasec/trivy:latest image \
+                  --format json \
+                  --output /reports/trivy-report-full.json \
+                  --vuln-type os,library \
+                  --no-progress \
+                  --timeout 15m \
+                  nextapp:$(semanticVersion) || true
+              else
+                echo "Using installed Trivy CLI..."
+                trivy image \
+                  --cache-dir $(Pipeline.Workspace)/.trivy-cache \
+                  --format json \
+                  --output $(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.json \
+                  --severity HIGH,CRITICAL \
+                  nextapp:$(semanticVersion)
+              fi
+              
+              echo "=============================================="
+              echo "✅ Trivy scan completed"
+              echo "=============================================="
+              
+              # Display vulnerability summary
+              if [ -f "$(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.json" ]; then
+                echo ""
+                echo "📊 VULNERABILITY SUMMARY:"
+                echo "=============================================="
+                
+                # Try to parse JSON results
+                if command -v jq &> /dev/null; then
+                  echo "Analyzing vulnerabilities..."
+                  jq -r '.Results[]? | select(.Vulnerabilities) | "\(.Target): \(.Vulnerabilities | length) vulnerabilities"' \
+                    $(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.json 2>/dev/null || true
+                  
+                  # Count by severity
+                  echo ""
+                  echo "Severity Breakdown:"
+                  jq -r '.Results[]?.Vulnerabilities[]? | .Severity' \
+                    $(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.json 2>/dev/null | sort | uniq -c || true
+                fi
+                
+                # Display table report if available
+                if [ -f "$(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.txt" ]; then
+                  echo ""
+                  echo "📄 Detailed Report:"
+                  cat $(Build.ArtifactStagingDirectory)/trivy-reports/trivy-report.txt
+                fi
+                
+                # List generated reports
+                echo ""
+                echo "📄 Generated Reports:"
+                ls -lh $(Build.ArtifactStagingDirectory)/trivy-reports/
+              fi
+              
+              echo "=============================================="
+            displayName: '🔍 Trivy Container Image Scan'
+            continueOnError: true
+            timeoutInMinutes: 20
+          
+          # -------------------- Trivy Cache (Save) --------------------
+          - task: Cache@2
+            inputs:
+              key: 'trivy-db | "$(Agent.OS)" | v3'
+              path: $(Pipeline.Workspace)/.trivy-cache
+            displayName: '💾 Save Trivy Vulnerability Database'
+            condition: always()
+          
+          # -------------------- Publish Trivy Reports --------------------
+          - task: PublishBuildArtifacts@1
+            inputs:
+              pathToPublish: '$(Build.ArtifactStagingDirectory)/trivy-reports'
+              artifactName: 'trivy-reports'
+              publishLocation: 'Container'
+            displayName: '📤 Publish Trivy Reports'
+            condition: succeededOrFailed()
+
   # --------------------------------------------------------------------------
   # STAGE 2: SECURITY SCANNING (SAST)
   # --------------------------------------------------------------------------
@@ -480,6 +688,7 @@ stages:
               ### SAST (Static Application Security Testing)
               - ✅ **npm audit** - JavaScript dependency vulnerabilities
               - ✅ **OWASP Dependency Check** - CVE database scanning (NVD)
+              - ✅ **Trivy** - Container image vulnerability scanning
               - ✅ **ESLint security plugins** - Static code analysis
               - ✅ **Secret scanning** - Credential leak detection
               - ✅ **TypeScript strict mode** validation
@@ -497,6 +706,10 @@ stages:
               - `owasp-reports/dependency-check-report.xml` - XML format
               - `owasp-reports/dependency-check-report.sarif` - SARIF format
               - `owasp-reports/dependency-check.log` - Scan execution log
+              - `trivy-reports/trivy-report.json` - Container vulnerabilities (JSON)
+              - `trivy-reports/trivy-report.sarif` - Container vulnerabilities (SARIF)
+              - `trivy-reports/trivy-report.txt` - Container vulnerabilities (table)
+              - `trivy-reports/trivy-report-full.json` - Complete scan (all severities)
               - `eslint-security-report.json` - ESLint security findings
               - `dependencies.json` - Full dependency tree
               - `secret-scan-results.txt` - Secret scanning results
@@ -515,11 +728,13 @@ stages:
               ## Recommendations
               
               1. **Review Vulnerabilities**: Check OWASP Dependency Check HTML report
-              2. **Update Dependencies**: Address HIGH/CRITICAL CVEs immediately
-              3. **Suppress False Positives**: Add to `owasp-suppressions.xml`
-              4. **Investigate Secrets**: Review any flagged credential patterns
-              5. **Maintain TypeScript Strict Mode**: Keep type safety enabled
-              6. **Monitor Trends**: Track vulnerability count over time
+              2. **Review Container CVEs**: Check Trivy reports for base image vulnerabilities
+              3. **Update Dependencies**: Address HIGH/CRITICAL CVEs immediately
+              4. **Update Base Images**: Use latest Node.js Alpine images (node:20-alpine)
+              5. **Suppress False Positives**: Add to `owasp-suppressions.xml` and `.trivyignore`
+              6. **Investigate Secrets**: Review any flagged credential patterns
+              7. **Maintain TypeScript Strict Mode**: Keep type safety enabled
+              8. **Monitor Trends**: Track vulnerability count over time
               7. **SBOM Management**: Maintain software bill of materials
               
               ## Next Steps

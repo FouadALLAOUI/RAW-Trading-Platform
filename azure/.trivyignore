@@ -1,0 +1,192 @@
+# ============================================================================
+# Trivy Ignore File (.trivyignore)
+# ============================================================================
+# Purpose: Suppress false positive or accepted vulnerabilities in container images
+# Usage: Place in repository root or specify with --ignorefile flag
+# Documentation: https://aquasecurity.github.io/trivy/latest/docs/configuration/filtering/
+# ============================================================================
+
+# ============================================================================
+# HOW TO USE
+# ============================================================================
+# 1. Add CVE IDs (one per line) to suppress specific vulnerabilities
+# 2. Use comments (#) to document why each CVE is suppressed
+# 3. Review suppressions quarterly and remove when fixed
+# 4. Get security team approval for HIGH/CRITICAL suppressions
+# 5. Include expiration dates in comments for temporary suppressions
+# ============================================================================
+
+# ============================================================================
+# EXAMPLE: Suppress specific CVE (with justification)
+# ============================================================================
+# CVE-2024-XXXXX
+# Reason: False positive - vulnerability in Node.js core but patched in node:20-alpine
+# Status: Waiting for Trivy database update
+# Review Date: 2026-03-01
+# Approved By: Security Team
+
+# ============================================================================
+# EXAMPLE: Alpine Linux base image CVEs (often false positives)
+# ============================================================================
+# CVE-2024-YYYYY
+# Package: apk-tools
+# Reason: Alpine package manager vulnerability - not exposed in container
+# Impact: Low - container runs as non-root, no package installation at runtime
+# Mitigation: Regular base image updates
+
+# ============================================================================
+# EXAMPLE: Node.js runtime CVEs (already mitigated)
+# ============================================================================
+# CVE-2023-ZZZZZ
+# Package: nodejs
+# Reason: Fixed in node:20.11.0-alpine, but CVE database not updated
+# Version: Using node:20.11.0-alpine (confirmed fixed)
+# Ticket: SEC-12345
+
+# ============================================================================
+# COMMON FALSE POSITIVES (Uncomment if needed)
+# ============================================================================
+
+# Node.js CVEs that are false positives for Alpine Linux
+# ----------------------------------------------------------------------------
+# CVE-2023-44487
+# Reason: HTTP/2 rapid reset - mitigated by reverse proxy (Azure App Service)
+
+# CVE-2023-39333
+# Reason: Node.js tar package - not used in production runtime
+
+# Alpine Linux package manager CVEs
+# ----------------------------------------------------------------------------
+# CVE-2024-6345
+# Package: apk-tools
+# Reason: Package manager vulnerability - no package installation at runtime
+
+# OpenSSL CVEs in Alpine (often backported but not reflected in version)
+# ----------------------------------------------------------------------------
+# CVE-2023-5678
+# Package: openssl
+# Reason: Backported fix in Alpine, but version number not updated
+
+# ============================================================================
+# DEVELOPMENT DEPENDENCIES (Not in production image)
+# ============================================================================
+# If development tools are accidentally included in image, suppress here
+# until they can be removed in next build
+
+# ============================================================================
+# ACCEPTED RISKS (Documented and approved)
+# ============================================================================
+# CVEs that are accepted as low risk for this specific use case
+# Requires: Security team approval + risk assessment documentation
+
+# ============================================================================
+# TEMPORARY SUPPRESSIONS (With expiration)
+# ============================================================================
+# Use for CVEs that require time to remediate
+# Include clear expiration date and remediation plan
+
+# CVE-2024-AAAAA
+# Expiry: 2026-02-15
+# Reason: Waiting for upstream Node.js Alpine image update
+# Plan: Update to node:20.12.0-alpine when available
+# Ticket: VULN-7890
+
+# ============================================================================
+# WILDCARD PATTERNS (Use with extreme caution)
+# ============================================================================
+# Trivy supports wildcards but this is NOT RECOMMENDED for security
+# Only use for well-documented, low-risk scenarios
+
+# CVE-2023-*-alpine-pkg
+# Reason: Blanket suppression for all 2023 Alpine package CVEs
+# WARNING: This is an example of what NOT to do!
+
+# ============================================================================
+# BEST PRACTICES
+# ============================================================================
+# ✅ DO:
+# - Document every suppression with clear justification
+# - Include review dates and expiration dates
+# - Get security team approval for HIGH/CRITICAL
+# - Review this file quarterly
+# - Remove suppressions once underlying issue is fixed
+# - Use specific CVE IDs rather than patterns
+# - Link to tickets/documentation
+# - Include impact assessment
+#
+# ❌ DON'T:
+# - Suppress vulnerabilities without documentation
+# - Use wildcard patterns unless absolutely necessary
+# - Ignore HIGH/CRITICAL CVEs without security approval
+# - Keep old suppressions after issues are fixed
+# - Suppress CVEs just to make builds pass
+# - Forget to review suppressions regularly
+
+# ============================================================================
+# REVIEW SCHEDULE
+# ============================================================================
+# - Weekly: Check for new CVEs affecting suppressed items
+# - Monthly: Review temporary suppressions approaching expiration
+# - Quarterly: Full audit of all suppressions
+# - After incidents: Immediate review of related suppressions
+
+# ============================================================================
+# INTEGRATION WITH CI/CD
+# ============================================================================
+# This file is automatically used by Trivy in the Azure Pipeline:
+# - Location: Repository root (azure/.trivyignore)
+# - Applied during: BuildAndScanDockerImage job
+# - Reports: Check trivy-reports artifact for scan results
+# - Overrides: Use --ignorefile flag to specify different file
+
+# ============================================================================
+# MONITORING & METRICS
+# ============================================================================
+# Track these metrics:
+# - Number of suppressed CVEs by severity
+# - Age of each suppression
+# - CVEs with expired temporary suppressions
+# - Trend: Increasing or decreasing suppressions
+
+# ============================================================================
+# EXAMPLE SUPPRESSIONS (Real-world scenarios)
+# ============================================================================
+
+# Example 1: Alpine base image CVE (backported fix)
+# ----------------------------------------------------------------------------
+# CVE-2024-12345
+# Package: musl
+# Severity: MEDIUM
+# Reason: Alpine backported fix but version number unchanged
+# Verification: Checked Alpine security tracker - confirmed fixed
+# Review: 2026-03-01
+
+# Example 2: Development tool accidentally in image
+# ----------------------------------------------------------------------------
+# CVE-2024-67890
+# Package: npm
+# Severity: HIGH
+# Reason: npm should not be in production image - removing in next release
+# Mitigation: Using multi-stage build to exclude dev dependencies
+# Ticket: BUILD-456
+# Target Fix: 2026-01-15
+
+# Example 3: Low-impact vulnerability with no fix available
+# ----------------------------------------------------------------------------
+# CVE-2024-11111
+# Package: busybox
+# Severity: LOW
+# Reason: Requires local access to exploit, container runs as non-root
+# Impact: Negligible in containerized environment
+# Mitigation: Network isolation, least privilege
+# Accepted Risk: Documented in SEC-789
+
+# ============================================================================
+# CURRENT SUPPRESSIONS
+# ============================================================================
+# Add your project-specific suppressions below this line
+# Remember to include full documentation for each entry
+
+# No active suppressions currently
+# Last reviewed: January 2, 2026
+# Next review: April 2, 2026

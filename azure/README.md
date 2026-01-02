@@ -256,11 +256,14 @@ resources:
    - Execute unit tests
    - Build Next.js standalone
    - Build Electron (Windows)
+   - **Build Docker image**
+   - **Scan Docker image with Trivy**
    - Publish artifacts
 
 2. **Security Scanning (SAST)** (10-15 min)
    - npm audit
    - OWASP Dependency Check (CVE scanning)
+   - Trivy container scanning
    - ESLint security plugins
    - Dependency analysis
    - Secret scanning
@@ -274,6 +277,7 @@ resources:
 - `drop/nextapp-web-*.zip` - Next.js standalone build
 - `electron-drop/` - Electron Windows installer
 - `security-reports/` - Security scan results (npm audit, OWASP reports, ESLint)
+- `trivy-reports/` - Container vulnerability scan results
 
 ---
 
@@ -379,6 +383,78 @@ resources:
 - **XML**: Legacy tools integration
 - **SARIF**: GitHub Security tab integration
 - **CSV**: Spreadsheet analysis
+
+---
+
+#### Trivy Container Scanning Details
+
+**What it does**:
+- Scans Docker container images for OS and library vulnerabilities
+- Detects CVEs in base images (Alpine Linux, Node.js runtime)
+- Analyzes application dependencies inside containers
+- Checks for misconfigurations and secrets in images
+- Supports offline mode with cached vulnerability database
+
+**How it works**:
+1. Builds Docker image from Next.js standalone build
+2. Scans image layers for known vulnerabilities
+3. Reports vulnerabilities by severity (CRITICAL, HIGH, MEDIUM, LOW)
+4. Generates multiple report formats (JSON, SARIF, table)
+
+**Offline Mode**:
+- First run: Downloads vulnerability database (5-10 minutes)
+- Subsequent runs: Uses cached database (1-2 minutes)
+- Database cached at: `$(Pipeline.Workspace)/.trivy-cache`
+- Database size: ~100-200MB
+- Update recommended: Weekly
+
+**Severity Levels**:
+| Severity | Description | Action |
+|----------|-------------|--------|
+| **CRITICAL** | 9.0-10.0 CVSS | 🚫 Block deployment immediately |
+| **HIGH** | 7.0-8.9 CVSS | ⚠️ Review required before release |
+| **MEDIUM** | 4.0-6.9 CVSS | ⚡ Plan remediation |
+| **LOW** | 0.1-3.9 CVSS | 📋 Track for future updates |
+
+**What Trivy Scans**:
+- **OS Packages**: Alpine Linux packages (musl, busybox, openssl, etc.)
+- **Node.js Runtime**: Node.js binary vulnerabilities
+- **Application Dependencies**: npm packages bundled in container
+- **Configuration**: Dockerfile best practices
+- **Secrets**: Hardcoded credentials in layers
+
+**Ignore File (.trivyignore)**:
+- Location: `azure/.trivyignore`
+- Use for false positives or accepted risks
+- Format: One CVE ID per line with comments
+- Example:
+  ```
+  # CVE-2024-XXXXX
+  # Reason: Alpine backported fix, version unchanged
+  # Review: 2026-03-01
+  CVE-2024-XXXXX
+  ```
+
+**Report Formats**:
+- **JSON**: Machine-readable for automation (`trivy-report.json`)
+- **SARIF**: GitHub Security tab integration (`trivy-report.sarif`)
+- **Table**: Human-readable console output (`trivy-report.txt`)
+- **Full Scan**: All severities for reference (`trivy-report-full.json`)
+
+**Best Practices**:
+- Use latest Node.js Alpine images (node:20-alpine)
+- Scan images before pushing to registry
+- Update base images monthly
+- Review HIGH/CRITICAL vulnerabilities before release
+- Document suppressions in `.trivyignore`
+- Monitor Trivy database updates
+- Integrate with GitHub Security tab (SARIF upload)
+
+**Common Findings**:
+1. **Alpine Linux CVEs**: Often false positives (backported fixes)
+2. **Node.js Runtime**: Update base image to latest patch version
+3. **npm Packages**: Update dependencies or suppress if false positive
+4. **Secrets**: Remove from Dockerfile and use environment variables
 
 ---
 
@@ -593,7 +669,94 @@ Or manually clear Azure Pipeline cache:
 Pipelines → More actions → Manage caches → Delete 'owasp-cve-db'
 ```
 
-#### 6. Security Headers Not Applied
+#### 6. Trivy Scan Fails - Database Download Timeout
+```
+Error: Failed to download vulnerability database
+```
+**Solution**: Increase timeout or pre-download database
+```yaml
+# Increase timeout
+- script: docker run ... aquasec/trivy:latest ...
+  timeoutInMinutes: 30  # Increase from 20
+
+# Or pre-download database
+- script: |
+    docker run --rm \
+      -v $(Pipeline.Workspace)/.trivy-cache:/root/.cache/trivy \
+      aquasec/trivy:latest image --download-db-only
+  displayName: 'Pre-download Trivy Database'
+```
+
+#### 7. Trivy Reports High CVEs in Base Image
+```
+Error: Multiple CRITICAL vulnerabilities in node:20-alpine
+```
+**Solution Options**:
+
+a) **Update to latest base image** (recommended):
+```dockerfile
+# In Dockerfile, update base image
+FROM node:20.11.0-alpine  # Specify exact version
+# Check: https://hub.docker.com/_/node
+```
+
+b) **Verify if CVEs are false positives**:
+```bash
+# Check Alpine security tracker
+# https://security.alpinelinux.org/
+# Many CVEs are backported but version unchanged
+```
+
+c) **Suppress false positives** in `azure/.trivyignore`:
+```
+# CVE-2024-XXXXX
+# Reason: Alpine backported fix in 3.19.0 but version shows 3.18.5
+# Verified: https://security.alpinelinux.org/branch/v3.19
+CVE-2024-XXXXX
+```
+
+d) **Switch to different base image**:
+```dockerfile
+# Try official Node.js Debian slim
+FROM node:20-slim
+# Or distroless
+FROM gcr.io/distroless/nodejs20-debian12
+```
+
+#### 8. Trivy Cache Corruption
+```
+Error: Database schema mismatch or corruption
+```
+**Solution**: Clear Trivy cache
+```bash
+# In pipeline or manually
+rm -rf $(Pipeline.Workspace)/.trivy-cache
+# Next run will download fresh database
+```
+
+Or clear Azure Pipeline cache:
+```
+Pipelines → More actions → Manage caches → Delete 'trivy-db'
+```
+
+#### 9. Docker Build Fails During Trivy Scan
+```
+Error: Cannot connect to Docker daemon
+```
+**Solution**: Ensure Docker is available
+```yaml
+# Verify Docker service
+- script: |
+    docker version
+    docker ps
+  displayName: 'Verify Docker'
+
+# Restart Docker if needed (on self-hosted agents)
+- script: sudo systemctl restart docker
+  displayName: 'Restart Docker'
+```
+
+#### 10. Security Headers Not Applied
 ```
 Warning: X-Frame-Options missing
 ```
@@ -642,6 +805,9 @@ variables:
 - **Cache OWASP CVE database** (~500MB, saves 15-30 min per build)
   - Key: `owasp-cve-db | "$(Agent.OS)" | v3`
   - Update weekly for latest CVE data
+- **Cache Trivy vulnerability database** (~200MB, saves 5-10 min per build)
+  - Key: `trivy-db | "$(Agent.OS)" | v3`
+  - Update weekly for latest container CVEs
 
 ### 3. Security
 - Store secrets in Azure Key Vault
@@ -649,17 +815,22 @@ variables:
 - Rotate service principal credentials quarterly
 - Enable secret scanning in CI
 - **Review OWASP Dependency Check reports** before every release
-- **Maintain suppression file** (`owasp-suppressions.xml`) with justifications
+- **Review Trivy container scan reports** before deploying images
+- **Maintain suppression files** (`owasp-suppressions.xml` and `.trivyignore`) with justifications
 - **Update CVSS threshold** based on risk tolerance (7.0 for production)
 - **Schedule CVE database updates** weekly or after major CVE announcements
+- **Update base Docker images** monthly (node:20-alpine)
 - **Track security metrics** (vulnerability trends, MTTR for CVEs)
+- **Scan images before registry push** to prevent vulnerable images in production
 
 ### 4. Testing
 - Maintain >80% code coverage
 - Run security scans on every PR (including OWASP Dependency Check)
+- **Scan Docker images with Trivy** before registry push
 - DAST scan before staging deployment
 - E2E tests in staging environment
 - **Review CVE scan results** before merging PRs with new dependencies
+- **Test container security** in isolated environments
 
 ### 5. Monitoring
 - Enable Application Insights on all environments
@@ -667,13 +838,16 @@ variables:
 - Monitor pipeline execution time
 - Track security scan trends
 - **Dashboard for CVE metrics**: Track vulnerability count, severity distribution, remediation time
+- **Monitor container CVEs**: Track base image vulnerabilities and update frequency
+- **Alert on HIGH/CRITICAL CVEs**: Immediate notification for critical vulnerabilities
 
 ### 6. Documentation
 - Keep pipeline YAML files documented
 - Maintain CHANGELOG.md
 - Document environment-specific configurations
 - Update README on pipeline changes
-- **Document CVE suppressions** with clear justifications in `owasp-suppressions.xml`
+- **Document CVE suppressions** with clear justifications in `owasp-suppressions.xml` and `.trivyignore`
+- **Maintain security runbook** for responding to vulnerability findings
 
 ## 📚 Additional Resources
 
@@ -682,17 +856,23 @@ variables:
 - [Next.js Deployment](https://nextjs.org/docs/deployment)
 - [OWASP Dependency Check](https://jeremylong.github.io/DependencyCheck/)
 - [OWASP Dependency Check Docker](https://hub.docker.com/r/owasp/dependency-check)
+- [Trivy Documentation](https://aquasecurity.github.io/trivy/)
+- [Trivy Docker Hub](https://hub.docker.com/r/aquasec/trivy)
 - [OWASP ZAP Docker](https://www.zaproxy.org/docs/docker/)
+- [Docker Security Best Practices](https://docs.docker.com/develop/security-best-practices/)
 - [Electron Builder](https://www.electron.build/)
 
 ### Security Resources
 - [OWASP Top 10](https://owasp.org/www-project-top-ten/)
 - [National Vulnerability Database (NVD)](https://nvd.nist.gov/)
 - [OWASP Dependency Check Suppression](https://jeremylong.github.io/DependencyCheck/general/suppression.html)
+- [Trivy Vulnerability Database](https://github.com/aquasecurity/trivy-db)
+- [Alpine Linux Security](https://security.alpinelinux.org/)
 - [CVE Details](https://www.cvedetails.com/)
 - [Security Headers Best Practices](https://securityheaders.com/)
 - [npm Audit Documentation](https://docs.npmjs.com/cli/audit)
 - [CVSS v3.1 Calculator](https://www.first.org/cvss/calculator/3.1)
+- [Docker Hub Official Images](https://hub.docker.com/_/node)
 
 ### Next.js Resources
 - [Next.js Security Headers](https://nextjs.org/docs/advanced-features/security-headers)
